@@ -60,14 +60,22 @@ struct ForgeTodoWidget:Widget {
 struct ForgeTodoText:View {
  let entry:ForgeTodoEntry
  @Environment(\.widgetFamily) var family
+ var compact:Bool { family == .systemSmall || family == .accessoryRectangular }
+ var limit:Int { family == .systemLarge ? 4 : compact ? 1 : 2 }
+ var lines:Int { family == .accessoryRectangular ? 3 : family == .systemSmall ? 6 : 4 }
  var body:some View {
   Group {
    if family == .accessoryInline { Text(entry.titles.first ?? "Завдання").lineLimit(1) }
-   else { VStack(alignment:.leading,spacing:5) {
+   else { VStack(alignment:.leading,spacing:8) {
     if entry.updatedAt == nil { Text("Відкрий Life Forge").font(.caption) }
     else if entry.titles.isEmpty { Text("Усе зроблено").font(.caption) }
-    else { ForEach(Array(entry.titles.prefix(family == .accessoryRectangular ? 2:4).enumerated()),id:\.offset) { _,title in Text(title).font(.system(size:family == .accessoryRectangular ? 13:14,weight:.medium)).lineLimit(1) } }
-   }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading) }
+    else {
+     ForEach(Array(entry.titles.prefix(limit).enumerated()),id:\.offset) { _,title in
+      Text(title).font(.system(size:family == .accessoryRectangular ? 13:15,weight:.medium)).lineLimit(lines).minimumScaleFactor(0.85).fixedSize(horizontal:false,vertical:true)
+     }
+     if entry.titles.count > limit { Text("+\(entry.titles.count-limit) завдань").font(.caption2).foregroundStyle(.secondary) }
+    }
+   }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading) }
   }.containerBackground(for:.widget){Color.clear}.widgetURL(URL(string:"lifeforge://tasks"))
  }
 }
