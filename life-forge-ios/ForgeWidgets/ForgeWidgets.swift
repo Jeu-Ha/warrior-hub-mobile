@@ -5,7 +5,7 @@ import Security
 // Static home-screen reminders intentionally have no authentication, network,
 // ActivityKit state or dependency on the timer extension's initialization.
 @main struct ForgePhilosophyBundle:WidgetBundle {
-    var body:some Widget { ForgeAimWidget();ForgePlanWidget();ForgeKindWidget();ForgeAllPrinciplesWidget();ForgeTodoWidget() }
+    var body:some Widget { ForgeTodoWidget() }
 }
 struct PrincipleEntry:TimelineEntry { let date:Date }
 struct PrincipleProvider:TimelineProvider {

@@ -14,15 +14,13 @@ struct ForgeRouteRequest { let id=UUID();let route:ForgeRoute }
     @State private var routeRequest:ForgeRouteRequest?
     var body: some Scene { WindowGroup {
         Group {
-            if routeRequest?.route == .principles || ProcessInfo.processInfo.arguments.contains("--widget-preview") {
-                ForgePrinciplesPreview().overlay(alignment:.bottomTrailing) { if !ProcessInfo.processInfo.arguments.contains("--widget-preview") { Button("Закрити") { routeRequest=nil }.padding().background(.ultraThinMaterial,in:Capsule()).padding() } }
-            } else { ForgeWebView(routeRequest:routeRequest).ignoresSafeArea(edges:.bottom).preferredColorScheme(.dark) }
+            ForgeWebView(routeRequest:routeRequest).ignoresSafeArea(edges:.bottom).preferredColorScheme(.dark)
         }.onReceive(NotificationCenter.default.publisher(for:Notification.Name("forge.route"))) { event in
             if let name=event.object as? String,let route=ForgeRoute(rawValue:name) { routeRequest=ForgeRouteRequest(route:route);UserDefaults.standard.removeObject(forKey:"forge.pending-route") }
         }.onAppear { if let name=UserDefaults.standard.string(forKey:"forge.pending-route"),let route=ForgeRoute(rawValue:name) { routeRequest=ForgeRouteRequest(route:route);UserDefaults.standard.removeObject(forKey:"forge.pending-route") } }.onReceive(NotificationCenter.default.publisher(for:Notification.Name("forge.principles"))) { _ in routeRequest=ForgeRouteRequest(route:.principles) }
             .onOpenURL { url in
                 guard url.scheme=="lifeforge",let host=url.host,let route=ForgeRoute(rawValue:host) else { return }
-                routeRequest=ForgeRouteRequest(route:route)
+                routeRequest=ForgeRouteRequest(route:route == .principles ? .tasks : route)
             }
     } }
 }
@@ -41,7 +39,9 @@ struct ForgeWebView: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures=true;context.coordinator.webView=view
         view.navigationDelegate=context.coordinator;view.uiDelegate=context.coordinator
         context.coordinator.observe()
-        view.load(URLRequest(url:TimerAccess.site));return view
+        var fresh=URLComponents(url:TimerAccess.site,resolvingAgainstBaseURL:false)!
+        fresh.queryItems=[URLQueryItem(name:"lf_build",value:"1.16"),URLQueryItem(name:"lf_refresh",value:String(Int(Date().timeIntervalSince1970)))]
+        view.load(URLRequest(url:fresh.url!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:30));return view
     }
     func updateUIView(_ view:WKWebView,context:Context) {
         if let request=routeRequest,context.coordinator.lastRequest != request.id {
