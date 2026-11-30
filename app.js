@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.17.0';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.17.1';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -139,14 +139,14 @@ function canvasPoint(e,c){const r=c.getBoundingClientRect();return{x:(e.clientX-
 function renderPaper(ctx,style){ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#faf9f4';ctx.fillRect(0,0,CANVAS_W,CANVAS_H);ctx.strokeStyle='#dfe4e9';ctx.lineWidth=1;if(style==='grid'){for(let x=0;x<CANVAS_W;x+=54){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,CANVAS_H);ctx.stroke()}for(let y=0;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(CANVAS_W,y);ctx.stroke()}}if(style==='dots'){ctx.fillStyle='#bac2cb';for(let x=54;x<CANVAS_W;x+=54)for(let y=54;y<CANVAS_H;y+=54){ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fill()}}if(style==='ruled'){for(let y=120;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(80,y);ctx.lineTo(CANVAS_W-60,y);ctx.stroke()}ctx.strokeStyle='#efc7c7';ctx.beginPath();ctx.moveTo(125,0);ctx.lineTo(125,CANVAS_H);ctx.stroke()}ctx.restore()}
 let markerScratchCanvas=null;
 function drawMarkerLayer(ctx,strokes){const groups=new Map();for(const s of strokes||[])if(s.tool==='highlighter'){const color=s.color||'#ffe45e';if(!groups.has(color))groups.set(color,[]);groups.get(color).push(s)}for(const [color,rows] of groups){const layer=markerScratchCanvas||(markerScratchCanvas=document.createElement('canvas'));if(layer.width!==ctx.canvas.width)layer.width=ctx.canvas.width;if(layer.height!==ctx.canvas.height)layer.height=ctx.canvas.height;const ink=layer.getContext('2d');ink.clearRect(0,0,layer.width,layer.height);ink.strokeStyle=color;ink.fillStyle=color;ink.lineCap='butt';ink.lineJoin='round';for(const s of rows){const pts=s.points||[];if(!pts.length)continue;ink.lineWidth=(Number(s.width)||12)*3;if(pts.length===1){ink.fillRect(pts[0].x-ink.lineWidth/2,pts[0].y-ink.lineWidth/2,ink.lineWidth,ink.lineWidth);continue}ink.beginPath();ink.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ink.lineTo(pts[i].x,pts[i].y);ink.stroke()}ctx.save();ctx.globalAlpha=.3;ctx.globalCompositeOperation='multiply';ctx.drawImage(layer,0,0);ctx.restore()}}
-function drawStroke(ctx,s){
+function drawStroke(ctx,s,{from=1,to=Infinity}={}){
   const pts=s.points||[];if(!pts.length)return;
   if(s.tool==='highlighter'){ctx.save();ctx.globalCompositeOperation='multiply';ctx.globalAlpha=.3;ctx.strokeStyle=s.color||'#ffe45e';ctx.fillStyle=s.color||'#ffe45e';ctx.lineWidth=(Number(s.width)||12)*3;ctx.lineCap='butt';ctx.lineJoin='round';ctx.beginPath();if(pts.length===1){ctx.fillRect(pts[0].x-ctx.lineWidth/2,pts[0].y-ctx.lineWidth/2,ctx.lineWidth,ctx.lineWidth)}else{ctx.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);ctx.stroke()}ctx.restore();return}
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=s.color||'#11151d';ctx.globalAlpha=s.tool==='highlighter'?.24:s.tool==='pencil'?.74:1;ctx.globalCompositeOperation='source-over';
   const base=(Number(s.width)||4)*(s.tool==='highlighter'?3:s.tool==='pencil'?.82:1);
   const pressureWidth=p=>base*(s.tool==='highlighter'||s.penStyle==='ball'?1:s.penStyle==='brush'?Math.max(.3,Math.min(2.3,.2+(Number(p)||.5)*2.1)):Math.max(.58,Math.min(1.55,.52+(Number(p)||.5)*.95)));
   if(pts.length===1){ctx.fillStyle=s.color||'#11151d';ctx.globalAlpha=s.tool==='highlighter'?.24:s.tool==='pencil'?.74:1;ctx.beginPath();ctx.arc(pts[0].x,pts[0].y,pressureWidth(pts[0].p)/2,0,Math.PI*2);ctx.fill();ctx.restore();return}
-  for(let i=1;i<pts.length;i++){
+  for(let i=Math.max(1,from);i<pts.length&&i<=to;i++){
     const a=pts[i-1],b=pts[i],before=pts[Math.max(0,i-2)],after=pts[Math.min(pts.length-1,i+1)],pressure=((Number(a.p)||.5)+(Number(b.p)||.5))/2;
     ctx.lineWidth=pressureWidth(pressure);ctx.beginPath();ctx.moveTo(a.x,a.y);if(['line','rectangle','ellipse'].includes(s.tool))ctx.lineTo(b.x,b.y);else ctx.bezierCurveTo(a.x+(b.x-before.x)/6,a.y+(b.y-before.y)/6,b.x-(after.x-a.x)/6,b.y-(after.y-a.y)/6,b.x,b.y);ctx.stroke();
   }
@@ -387,7 +387,7 @@ function bindNotePalmProtection(){
   window.addEventListener('blur',reset);window.addEventListener('pagehide',reset);setInterval(()=>{if(protectedNoteEditor()&&(drawing||penIsActive()||noteGestureLocked||noteTouchPoints.size)&&Date.now()-lastNoteInputAt>8000)reset()},1500);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
 }
-function recoverNoteInput(){flushInkPaint();clearTimeout(inkJournalTimer);inkJournalTimer=null;const captured=inkPointerId;for(const c of $$('#infinitePaper canvas')){try{if(captured!==null&&c.hasPointerCapture?.(captured))c.releasePointerCapture(captured)}catch(_){}}markerLiveBase=null;if(drawing){journalLiveInk();drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];scheduleInkSave()}activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();noteNativeTouchActive=false;notePinch=null;noteGestureLocked=false;stopNotebookMomentum();endNoteZoomPreview()}
+function recoverNoteInput(){flushInkPaint(true);clearTimeout(inkJournalTimer);inkJournalTimer=null;const captured=inkPointerId;for(const c of $$('#infinitePaper canvas')){try{if(captured!==null&&c.hasPointerCapture?.(captured))c.releasePointerCapture(captured)}catch(_){}}markerLiveBase=null;if(drawing){journalLiveInk();drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];scheduleInkSave()}activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();noteNativeTouchActive=false;notePinch=null;noteGestureLocked=false;stopNotebookMomentum();endNoteZoomPreview()}
 function cancelInkForPinch(){if(drawing&&inkPointerId!==null){localStorage.removeItem(LIVE_INK_KEY);if(inkBefore)applyUndoState(inkBefore);if(inkUndoPushed&&undoStack.length)undoStack.pop();activePageChanged=inkBeforeChanged;clearDrawingJournal({...activePage,rev:(Number(activePage.rev)||0)+1});drawing=false;liveStroke=null;inkPointerId=null;itemGesture=null;strokeMove=null;lassoPath=[];const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}}
 function stopNotebookMomentum(){if(noteMomentumFrame)cancelAnimationFrame(noteMomentumFrame);noteMomentumFrame=0}
 function startNotebookMomentum(vx,vy){stopNotebookMomentum();const vp=$('#drawingViewport');vx=Math.max(-3,Math.min(3,vx));vy=Math.max(-3,Math.min(3,vy));let last=performance.now();const step=now=>{const dt=Math.min(32,Math.max(1,now-last));last=now;const x=vp.scrollLeft,y=vp.scrollTop;vp.scrollLeft+=vx*dt;vp.scrollTop+=vy*dt;const decay=Math.exp(-dt/220);vx*=decay;vy*=decay;if(vp.scrollLeft===x)vx=0;if(vp.scrollTop===y)vy=0;if(Math.hypot(vx,vy)>.025&&currentView==='notes'&&notesScreen==='editor')noteMomentumFrame=requestAnimationFrame(step);else noteMomentumFrame=0};noteMomentumFrame=requestAnimationFrame(step)}
@@ -563,11 +563,12 @@ function updateCanvasInputMode(){
 function journalLiveInk(){if(!activePage||!liveStroke)return;try{saveJson(LIVE_INK_KEY,{pageKey:activePage.key,stroke:liveStroke});lastStrokeSafetySaveAt=Date.now()}catch(e){log('live-ink-journal-error',{error:String(e)})}}
 function scheduleInkSave(){clearTimeout(noteInkSaveTimer);noteInkSaveTimer=setTimeout(()=>{if(drawing){scheduleInkSave();return}saveActiveDrawing({checkpoint:false}).catch(e=>noteStatus(String(e.message||e),'error'))},200)}
 let inkPaintFrame=0,inkPaintPending=null,inkJournalTimer=null;
-function flushInkPaint(){
+const inkPaintedSegments=new WeakMap();
+function flushInkPaint(finalize=false){
   if(inkPaintFrame)cancelAnimationFrame(inkPaintFrame);inkPaintFrame=0;
-  const job=inkPaintPending;inkPaintPending=null;if(!job||!job.canvas.isConnected)return;
+  const job=inkPaintPending||(finalize&&liveStroke?{canvas:activeCanvas(),stroke:liveStroke}:null);inkPaintPending=null;if(!job?.canvas?.isConnected)return;
   if(job.stroke.tool==='highlighter'&&markerLiveBase){const ctx=job.canvas.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}
-  else drawStroke(job.canvas.getContext('2d'),{...job.stroke,points:job.points});
+  else{const from=(inkPaintedSegments.get(job.stroke)||0)+1,to=job.stroke.points.length-(finalize?1:2);if(to>=from){drawStroke(job.canvas.getContext('2d'),job.stroke,{from,to});inkPaintedSegments.set(job.stroke,to)}}
 }
 function appendInkEvents(e,c){
   if(!liveStroke||!activePage)return;
@@ -583,9 +584,8 @@ function appendInkEvents(e,c){
   }
   if(!added.length)return;
   activePageChanged=true;
-  if(!inkPaintPending)inkPaintPending={canvas:c,stroke:liveStroke,points:[liveStroke.points[liveStroke.points.length-added.length-1]]};
-  inkPaintPending.points.push(...added);
-  if(!inkPaintFrame)inkPaintFrame=requestAnimationFrame(flushInkPaint);
+  if(!inkPaintPending)inkPaintPending={canvas:c,stroke:liveStroke};
+  if(!inkPaintFrame)inkPaintFrame=requestAnimationFrame(()=>flushInkPaint());
   if(!inkJournalTimer)inkJournalTimer=setTimeout(()=>{inkJournalTimer=null;if(drawing)journalLiveInk()},1000);
 }
 function bindCanvas(c){
@@ -618,10 +618,10 @@ function bindCanvas(c){
   };
   c.addEventListener('pointermove',moveInk,{passive:false});
   if('onpointerrawupdate' in window)c.addEventListener('pointerrawupdate',moveInk,{passive:false});
-  const end=async e=>{if(!drawing||e.pointerId!==inkPointerId||activePage?.key!==c.dataset.pageKey)return;lastNoteInputAt=Date.now();if(e.type==='pointerup'){if(inkTool==='eraser')eraseAt(canvasPoint(e,c));if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,canvasPoint(e,c));drawPageToCanvas(activePage,c)}else if(liveStroke)appendInkEvents(e,c)}flushInkPaint();clearTimeout(inkJournalTimer);inkJournalTimer=null;journalLiveInk();drawing=false;inkPointerId=null;try{c.releasePointerCapture?.(e.pointerId)}catch(_){}
+  const end=async e=>{if(!drawing||e.pointerId!==inkPointerId||activePage?.key!==c.dataset.pageKey)return;lastNoteInputAt=Date.now();if(e.type==='pointerup'){if(inkTool==='eraser')eraseAt(canvasPoint(e,c));if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,canvasPoint(e,c));drawPageToCanvas(activePage,c)}else if(liveStroke)appendInkEvents(e,c)}flushInkPaint(true);clearTimeout(inkJournalTimer);inkJournalTimer=null;journalLiveInk();drawing=false;inkPointerId=null;try{c.releasePointerCapture?.(e.pointerId)}catch(_){}
     if(e.pointerType==='pen')lastPenInputAt=performance.now();
     if(inkTool==='lasso'){if(!strokeMove&&lassoPath.length>2){for(const st of activePage.strokes||[])if(lassoHitsPoints(st.points||[],lassoPath))selectedStrokeIds.add(st.id);for(const it of [...activePage.images||[],...activePage.attachments||[]])if(!it.locked&&lassoHitsItem(it,lassoPath))selectedItemIds.add(it.id)}strokeMove=null;lassoPath=[];updateItemTools();drawPageToCanvas(activePage,c)}
-    if(liveStroke)drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select')itemGesture=null;liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
+    if(liveStroke?.tool==='highlighter')drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select')itemGesture=null;liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
   for(const type of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(type,e=>end(e).catch(err=>noteStatus(String(err.message||err),'error')),{passive:false});
   c.addEventListener('dblclick',e=>{if(drawTool!=='select')return;if(activePage?.key!==c.dataset.pageKey&&!setActivePageByKey(c.dataset.pageKey))return;const it=notebookItemAt(canvasPoint(e,c));if(it){selectedItemId=it.id;updateItemTools();if(it.kind==='text'){const text=prompt('Edit text',it.text||it.name);if(text!==null){pushUndo();Object.assign(findActiveItem(it.id),{text,name:text});activePageChanged=true;drawPageToCanvas(activePage,c);saveActiveDrawing().catch(()=>{})}}else openSelectedItem().catch(()=>{})}})
 }
