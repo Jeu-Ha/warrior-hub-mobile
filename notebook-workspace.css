@@ -72,3 +72,36 @@
 .pdf-transfer-status{display:flex;gap:10px;align-items:center;padding:10px 14px;background:#e5eefb;color:#254b83;font-size:12px;overflow-wrap:anywhere}.pdf-transfer-status span{flex:1}.pdf-transfer-status button{flex:none;padding:8px;border:1px solid #bbcbe4;border-radius:7px;background:white;color:#254b83}#view-assignments .filter-row{flex-wrap:wrap}#view-assignments .filter-row select{flex:1;min-width:130px}#view-assignments .filter-row input{flex:1 0 95%;min-width:0}
 
 .notes-update-button{position:fixed!important;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:140;min-height:44px;border:1px solid #a9bfdf!important;border-radius:10px;background:#2857a4!important;color:#fff!important;font-weight:700;padding:10px}
+/* A compact tool rail; settings open only when the selected tool is tapped again. */
+#view-notes .drawing-toolbar{position:relative!important;min-height:48px!important;padding:4px 8px!important;flex-wrap:nowrap!important;overflow:visible!important;gap:2px!important}
+#view-notes .drawing-toolbar>.draw-tool,#view-notes .drawing-toolbar>button{min-height:38px!important;padding:5px 8px!important;font-size:12px!important;white-space:nowrap}
+#view-notes .drawing-toolbar>[data-tool=pencil],#view-notes .drawing-toolbar>[data-tool=select],#view-notes .drawing-toolbar>[data-tool=text],#view-notes .drawing-toolbar>[data-tool=line],#view-notes .drawing-toolbar>[data-tool=rectangle],#view-notes .drawing-toolbar>[data-tool=ellipse],#view-notes .drawing-toolbar>#fitItemBtn,#view-notes .drawing-toolbar>#openItemBtn,#view-notes .drawing-toolbar>#deleteItemBtn{display:none!important}
+#view-notes .drawing-toolbar>[data-tool=lasso]{display:inline-flex!important}
+#noteToolPopover[hidden]{display:none!important}
+#noteToolPopover{position:absolute;top:100%;left:45px;z-index:45;display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:min(320px,80vw);padding:12px;background:white;border:1px solid #d4dae4;border-radius:12px;box-shadow:0 8px 28px #26395522}
+#noteToolPopover #paperStyle,#noteToolPopover #pageFlow,#noteToolPopover #fingerDrawBtn,#noteToolPopover #pasteInkBtn{display:none}
+#noteToolPopover:not([data-settings-tool=eraser]) #eraserMode{display:none}
+#noteToolPopover[data-settings-tool=eraser] .color-control,#noteToolPopover[data-settings-tool=eraser] #penStyle{display:none}
+#view-notes .notes-quickbar .ink-presets,#view-notes .notes-quickbar .pen-width-presets{display:none!important}
+#view-notes .notes-quickbar{min-height:28px!important;padding:2px 10px!important}
+#view-notes .notebook-topline{min-height:36px!important;padding:3px 10px!important}
+#subjectReviewTab{top:38%;width:32px;height:82px;writing-mode:horizontal-tb;padding:0;background:#fffbed;border:0;border-radius:0;clip-path:polygon(18% 0,100% 0,100% 100%,12% 100%,25% 88%,0 76%,21% 63%,4% 48%,22% 32%,0 17%);font-size:21px;box-shadow:none}
+#subjectReviewPanel{top:12px;bottom:12px;width:min(390px,52%);background:#fffdf5;border:0;border-radius:0;box-shadow:-9px 7px 23px #23334c25;clip-path:polygon(2% 0,100% 0,100% 100%,3% 100%,0 96%,3% 91%,0 85%,3% 79%,0 73%,3% 67%,0 61%,3% 55%,0 49%,3% 43%,0 37%,3% 31%,0 25%,3% 19%,0 13%,3% 7%)}
+#subjectReviewPanel>header{position:absolute;right:4px;top:4px;padding:0;z-index:3}#subjectReviewPanel>header button{background:#fff9e7b8;width:30px;height:30px;font-size:19px}
+#subjectReviewPanel iframe{height:100%;background:#fffdf5}
+.subject-review-child .drawing-toolbar,.subject-review-child .notes-quickbar,.subject-review-child .notebook-topline{display:none!important}
+.subject-review-child #subjectReviewChildHeader{position:fixed;bottom:4px;right:5px;z-index:50;padding:0;border:0;background:transparent}
+#subjectReviewChildHeader summary{list-style:none;font-size:22px;padding:2px 9px;background:#fffdf5;border-radius:8px;cursor:pointer}
+#subjectReviewChildHeader details[open]{background:#fffdf5;padding:8px;box-shadow:0 3px 14px #0002;border-radius:9px;max-width:280px}
+@media(max-width:600px){#subjectReviewPanel{width:76%}#view-notes .drawing-toolbar>.draw-tool,#view-notes .drawing-toolbar>button{font-size:10px!important;padding:4px 5px!important;min-width:30px!important}}
+
+#subjectReviewPanel{z-index:40}
+body.subject-review-child #view-notes .drawing-toolbar,body.subject-review-child #view-notes .notes-quickbar,body.subject-review-child #view-notes .notebook-topline,body.subject-review-child #notesConnectionBar{display:none!important}
+
+body.subject-review-child #view-notes .apple-paper-viewport{padding:0!important;background:#faf9f4!important}
+body.subject-review-child #view-notes .paper-segment-shell{box-shadow:none!important}
+body.subject-review-child #view-notes .notebook-shell{background:#faf9f4!important}
+
+@media(max-width:600px){#view-notes .drawing-toolbar>.draw-tool[data-icon]{font-size:0!important;min-width:34px!important}#view-notes .drawing-toolbar>.draw-tool[data-icon]::before{content:attr(data-icon);font-size:17px}#view-notes .drawing-toolbar>#quickEraserBtn{display:none}}
+
+.page-paper-settings{display:grid;gap:8px;margin:12px 0}.page-paper-settings select{width:100%;min-height:34px;border:1px solid #c6d3e7;background:white;color:#425574;border-radius:7px;padding:5px}

@@ -8,16 +8,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Warrior Hub">
   <title>Warrior Hub Mobile</title>
-  <link rel="manifest" href="manifest.webmanifest?v=0.16.3">
+  <link rel="manifest" href="manifest.webmanifest?v=0.17.0">
   <link rel="apple-touch-icon" href="icons/icon192.png">
-  <link rel="stylesheet" href="app.css?v=0.16.3">
-  <link rel="stylesheet" href="notes.css?v=0.16.3">
-  <link rel="stylesheet" href="notebook-workspace.css?v=0.16.3">
+  <link rel="stylesheet" href="app.css?v=0.17.0">
+  <link rel="stylesheet" href="notes.css?v=0.17.0">
+  <link rel="stylesheet" href="notebook-workspace.css?v=0.17.0">
 </head>
 <body>
   <div id="appShell">
     <header class="topbar">
-      <div><div class="eyebrow" id="todayLabel">WARRIOR HUB MOBILE · v0.16.3</div><h1>Warrior Hub</h1></div>
+      <div><div class="eyebrow" id="todayLabel">WARRIOR HUB MOBILE · v0.17.0</div><h1>Warrior Hub</h1></div>
       <button id="syncNowBtn" class="sync-btn" type="button">↻ Sync</button>
     </header>
     <div id="statusBanner" class="status-banner">Not connected</div>
@@ -153,13 +153,13 @@
               </div>
 
               <div class="drawing-toolbar apple-markup-toolbar" role="toolbar" aria-label="Drawing tools">
-                <button class="draw-tool" data-tool="hand" title="Pan canvas">✋ Hand</button>
-                <button class="draw-tool active" data-tool="pen">✒ Pen</button>
+                <button class="draw-tool" data-tool="hand" data-icon="✋" aria-label="Hand" title="Pan canvas">✋ Hand</button>
+                <button class="draw-tool active" data-tool="pen" data-icon="✒" aria-label="Pen">✒ Pen</button>
                 <button class="draw-tool" data-tool="pencil">✎ Pencil</button>
-                <button class="draw-tool" data-tool="highlighter">▰ Highlight</button>
-                <button class="draw-tool" data-tool="eraser">⌫ Eraser</button><button id="moreNoteToolsBtn" type="button" aria-expanded="false">More tools</button>
+                <button class="draw-tool" data-tool="highlighter" data-icon="▰" aria-label="Highlighter">▰ Highlight</button>
+                <button class="draw-tool" data-tool="eraser" data-icon="⌫" aria-label="Eraser">⌫ Eraser</button>
                 <button class="draw-tool" data-tool="select">↖ Select</button>
-                <button class="draw-tool" data-tool="lasso" title="Circle handwriting to select and move it">◌ Lasso</button>
+                <button class="draw-tool" data-tool="lasso" data-icon="◌" aria-label="Lasso" title="Circle handwriting to select and move it">◌ Lasso</button>
                 <button class="draw-tool" data-tool="text">T Text</button>
                 <button class="draw-tool" data-tool="line">╱ Line</button>
                 <button class="draw-tool" data-tool="rectangle">▭ Box</button>
@@ -167,10 +167,11 @@
                 <span class="tool-separator"></span>
                 <button id="undoDrawBtn" title="Undo">↶</button>
                 <button id="redoDrawBtn" title="Redo">↷</button>
-                <label class="compact-control color-control"><span>Color</span><input id="drawColor" type="color" value="#11151d"></label>
+<div id="noteToolPopover" hidden aria-label="Pen settings">                <label class="compact-control color-control"><span>Color</span><input id="drawColor" type="color" value="#11151d"></label>
                 <label class="compact-control width-control"><span>Size</span><input id="drawWidth" type="range" min="1" max="18" step="1" value="4"></label>
-                <select id="paperStyle" aria-label="Paper style"><option value="ruled">Ruled</option><option value="blank">Blank</option><option value="grid">Grid</option><option value="dots">Dotted</option></select>
-                <select id="pageFlow" aria-label="Page navigation"><option value="pages">Pages</option><option value="continuous">Continuous paper</option></select><select id="penStyle" aria-label="Pen style"><option value="ball">Ballpoint</option><option value="fountain">Fountain pen</option><option value="brush">Brush pen</option></select><select id="eraserMode" aria-label="Eraser mode"><option value="stroke">Stroke eraser</option><option value="precision">Precision eraser</option><option value="highlighter">Highlight eraser</option></select><button id="pasteInkBtn" type="button" disabled>Paste</button><button id="fingerDrawBtn" class="stylus-toggle" aria-pressed="false" title="A capacitive stylus is reported as touch, the same as a finger">✒ Pen only</button>
+
+                <select id="penStyle" aria-label="Pen style"><option value="ball">Ballpoint</option><option value="fountain">Fountain pen</option><option value="brush">Brush pen</option></select><select id="eraserMode" aria-label="Eraser mode"><option value="stroke">Stroke eraser</option><option value="precision">Precision eraser</option><option value="highlighter">Highlight eraser</option></select><button id="pasteInkBtn" type="button" disabled>Paste</button><button id="fingerDrawBtn" class="stylus-toggle" aria-pressed="false" title="A capacitive stylus is reported as touch, the same as a finger">✒ Pen only</button>
+</div>
                 <button id="insertNoteItemBtn" class="insert-btn">＋ Insert</button>
                 <button id="fitItemBtn" class="soft" disabled>Fit width</button>
                 <button id="openItemBtn" class="soft" disabled>Open</button>
@@ -180,7 +181,7 @@
               <div class="notes-quickbar"><div class="ink-presets" aria-label="Quick colors"><button data-ink="#11151d" style="--ink:#11151d" aria-label="Black ink"></button><button data-ink="#2855c5" style="--ink:#2855c5" aria-label="Blue ink"></button><button data-ink="#c53e3e" style="--ink:#c53e3e" aria-label="Red ink"></button><button data-ink="#298256" style="--ink:#298256" aria-label="Green ink"></button></div><div class="pen-width-presets" aria-label="Pen thickness"><button type="button" data-width="2" aria-label="Fine pen">●</button><button type="button" data-width="4" class="active" aria-label="Medium pen">●</button><button type="button" data-width="8" aria-label="Thick pen">●</button></div><span id="penDetectionState">Pen writes · fingers pan / pinch</span><div class="notes-zoom"><button id="zoomOutBtn" aria-label="Zoom out">−</button><button id="zoomResetBtn" title="Return to page · fit width">100%</button><button id="zoomInBtn" aria-label="Zoom in">＋</button></div></div>
 
               <div id="noteSelectionBar" class="note-selection-bar" role="toolbar" aria-label="Edit selection" hidden><span id="noteSelectionCount"></span><button data-selection-action="cut">Cut</button><button data-selection-action="copy">Copy</button><button data-selection-action="duplicate">Duplicate</button><button data-selection-action="smaller" aria-label="Shrink selection">− Size</button><button data-selection-action="larger" aria-label="Enlarge selection">＋ Size</button><button data-selection-action="rotateLeft" aria-label="Rotate left">↶ 15°</button><button data-selection-action="rotateRight" aria-label="Rotate right">↷ 15°</button><button data-selection-action="recolor">Ink color</button><button data-selection-action="delete">Delete</button></div>
-              <aside id="notebookPagePanel" aria-label="Notebook pages" hidden><div class="page-panel-heading"><b id="notebookPageCount">Pages</b><button id="addNotebookPageBtn" type="button">＋ Add page</button></div><button id="toggleRemovedPagesBtn" type="button">Removed pages</button><div id="notebookPageList"></div><button id="restoreRemovedPageBtn" type="button" disabled>Restore removed page</button></aside>
+              <aside id="notebookPagePanel" aria-label="Notebook pages" hidden><div class="page-panel-heading"><b id="notebookPageCount">Pages</b><button id="addNotebookPageBtn" type="button">＋ Add page</button></div><button id="toggleRemovedPagesBtn" type="button">Removed pages</button><div class="page-paper-settings"><select id="paperStyle" aria-label="Paper style"><option value="ruled">Ruled</option><option value="blank">Blank</option><option value="grid">Grid</option><option value="dots">Dotted</option></select><select id="pageFlow" aria-label="Page navigation"><option value="pages">Pages</option><option value="continuous">Continuous paper</option></select></div><div id="notebookPageList"></div><button id="restoreRemovedPageBtn" type="button" disabled>Restore removed page</button></aside>
               <div id="drawingViewport" class="drawing-viewport apple-paper-viewport" aria-label="Infinite drawing notebook">
                 <div id="infinitePaper" class="infinite-paper"></div>
               </div>
@@ -245,13 +246,13 @@
       </section>
     </main>
   </div>
-  <script src="assignment-tools.js?v=0.16.3"></script>
-  <script src="course_rules.js?v=0.16.3"></script>
-  <script src="notes-pdf.js?v=0.16.3"></script>
-  <script src="life-forge-client.js?v=0.16.3"></script>
-  <script src="pdf-import.js?v=0.16.3"></script>
-  <script src="notebook-core.js?v=0.16.3"></script>
-  <script src="app.js?v=0.16.3"></script>
+  <script src="assignment-tools.js?v=0.17.0"></script>
+  <script src="course_rules.js?v=0.17.0"></script>
+  <script src="notes-pdf.js?v=0.17.0"></script>
+  <script src="life-forge-client.js?v=0.17.0"></script>
+  <script src="pdf-import.js?v=0.17.0"></script>
+  <script src="notebook-core.js?v=0.17.0"></script>
+  <script src="app.js?v=0.17.0"></script>
 </body>
 </html>
 

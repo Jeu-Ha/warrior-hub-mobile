@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.16.3';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.17.0';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -32,6 +32,7 @@ let noteZoomGestureUntil=0,noteZoomPreview=null;
 let noteCameraNeedsCenter=true,noteInputEpoch=0,lastNoteInputAt=-Infinity;
 let noteImportBusy=false;
 function notesBusyWriting(){return noteImportBusy||drawing||Date.now()-lastNoteInputAt<1200}
+let noteNativeTouchActive=false;
 let notePinch=null,noteGestureLocked=false,penDetected=false,inkUndoPushed=false,inkBeforeChanged=false;
 let noteMomentumFrame=0,actionNotebookKey='',showNotebookTrash=false,notesConnectionBusy=null,notesConnectionState='connecting',notesConnectionError='',notesPullAt=0,notesAuthRefresh=null,notesBootReady=false;
 
@@ -133,7 +134,8 @@ async function ensurePages({preserveEditing=false}={}){
   renderInfiniteNotebook();
 }
 function noteStatus(text,kind=''){const el=$('#drawingSaveState');if(el){el.textContent=text;el.className=`save-state ${kind}`.trim()}}
-function canvasPoint(e,c){const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height,p:Number(e.pressure)||.5}}
+function notePressure(e,fallback=.5){const p=Number(e.pressure);return e.pointerType==='pen'&&Number.isFinite(p)&&p>0?Math.max(.05,Math.min(1,p)):fallback}
+function canvasPoint(e,c){const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height,p:notePressure(e)}}
 function renderPaper(ctx,style){ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#faf9f4';ctx.fillRect(0,0,CANVAS_W,CANVAS_H);ctx.strokeStyle='#dfe4e9';ctx.lineWidth=1;if(style==='grid'){for(let x=0;x<CANVAS_W;x+=54){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,CANVAS_H);ctx.stroke()}for(let y=0;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(CANVAS_W,y);ctx.stroke()}}if(style==='dots'){ctx.fillStyle='#bac2cb';for(let x=54;x<CANVAS_W;x+=54)for(let y=54;y<CANVAS_H;y+=54){ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fill()}}if(style==='ruled'){for(let y=120;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(80,y);ctx.lineTo(CANVAS_W-60,y);ctx.stroke()}ctx.strokeStyle='#efc7c7';ctx.beginPath();ctx.moveTo(125,0);ctx.lineTo(125,CANVAS_H);ctx.stroke()}ctx.restore()}
 let markerScratchCanvas=null;
 function drawMarkerLayer(ctx,strokes){const groups=new Map();for(const s of strokes||[])if(s.tool==='highlighter'){const color=s.color||'#ffe45e';if(!groups.has(color))groups.set(color,[]);groups.get(color).push(s)}for(const [color,rows] of groups){const layer=markerScratchCanvas||(markerScratchCanvas=document.createElement('canvas'));if(layer.width!==ctx.canvas.width)layer.width=ctx.canvas.width;if(layer.height!==ctx.canvas.height)layer.height=ctx.canvas.height;const ink=layer.getContext('2d');ink.clearRect(0,0,layer.width,layer.height);ink.strokeStyle=color;ink.fillStyle=color;ink.lineCap='butt';ink.lineJoin='round';for(const s of rows){const pts=s.points||[];if(!pts.length)continue;ink.lineWidth=(Number(s.width)||12)*3;if(pts.length===1){ink.fillRect(pts[0].x-ink.lineWidth/2,pts[0].y-ink.lineWidth/2,ink.lineWidth,ink.lineWidth);continue}ink.beginPath();ink.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ink.lineTo(pts[i].x,pts[i].y);ink.stroke()}ctx.save();ctx.globalAlpha=.3;ctx.globalCompositeOperation='multiply';ctx.drawImage(layer,0,0);ctx.restore()}}
@@ -145,8 +147,8 @@ function drawStroke(ctx,s){
   const pressureWidth=p=>base*(s.tool==='highlighter'||s.penStyle==='ball'?1:s.penStyle==='brush'?Math.max(.3,Math.min(2.3,.2+(Number(p)||.5)*2.1)):Math.max(.58,Math.min(1.55,.52+(Number(p)||.5)*.95)));
   if(pts.length===1){ctx.fillStyle=s.color||'#11151d';ctx.globalAlpha=s.tool==='highlighter'?.24:s.tool==='pencil'?.74:1;ctx.beginPath();ctx.arc(pts[0].x,pts[0].y,pressureWidth(pts[0].p)/2,0,Math.PI*2);ctx.fill();ctx.restore();return}
   for(let i=1;i<pts.length;i++){
-    const a=pts[i-1],b=pts[i],pressure=((Number(a.p)||.5)+(Number(b.p)||.5))/2;
-    ctx.lineWidth=pressureWidth(pressure);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+    const a=pts[i-1],b=pts[i],before=pts[Math.max(0,i-2)],after=pts[Math.min(pts.length-1,i+1)],pressure=((Number(a.p)||.5)+(Number(b.p)||.5))/2;
+    ctx.lineWidth=pressureWidth(pressure);ctx.beginPath();ctx.moveTo(a.x,a.y);if(['line','rectangle','ellipse'].includes(s.tool))ctx.lineTo(b.x,b.y);else ctx.bezierCurveTo(a.x+(b.x-before.x)/6,a.y+(b.y-before.y)/6,b.x-(after.x-a.x)/6,b.y-(after.y-a.y)/6,b.x,b.y);ctx.stroke();
   }
   ctx.restore()
 }
@@ -224,8 +226,8 @@ function notebookTitle(p){const subject=p.notebookSubject||courseOptions().find(
 function run(fn){return(...args)=>Promise.resolve().then(()=>fn(...args)).catch(e=>{noteStatus(String(e.message||e),'error');const el=$('#noteActionsStatus');if(el)el.textContent=String(e.message||e)})}
 async function notebookGroups(){
   const pages=await noteAll('pages'),groups=new Map();
-  for(const p of pages){if(p.pageDeletedAt||p.notebookKind==='subject-review')continue;if(!pageHasContent(p)&&!p.notebookTitle&&!p.typedText?.trim())continue;const key=noteGroupKey(p);if(!groups.has(key))groups.set(key,{key,p,pages:[],at:''});const g=groups.get(key);g.pages.push(p);if(String(p.updatedAt)>g.at){g.at=p.updatedAt;g.p=p}}
-  for(const [course,days] of Object.entries(state.study?.noteBooks||{}))for(const [date,n] of Object.entries(days||{})){if(!n?.text?.trim())continue;const key=course+'::'+date;if(!groups.has(key)){const p=makePage(course,date,0,{dirty:true});p.typedText=n.text;p.notebookTitle=notebookTitle(p);p.rev=1;await notePut('pages',p);groups.set(key,{key,p,pages:[p],at:n.updatedAt||date})}}
+  for(const p of pages){if(p.pageDeletedAt||(p.notebookKind==='subject-review'||/^(?:subject-review-|review-)/.test(String(p.courseKey||''))))continue;if(!pageHasContent(p)&&!p.notebookTitle&&!p.typedText?.trim())continue;const key=noteGroupKey(p);if(!groups.has(key))groups.set(key,{key,p,pages:[],at:''});const g=groups.get(key);g.pages.push(p);if(String(p.updatedAt)>g.at){g.at=p.updatedAt;g.p=p}}
+  for(const [course,days] of Object.entries(state.study?.noteBooks||{}))for(const [date,n] of Object.entries(days||{})){if(/^(?:subject-review-|review-)/.test(course)||!n?.text?.trim())continue;const key=course+'::'+date;if(!groups.has(key)){const p=makePage(course,date,0,{dirty:true});p.typedText=n.text;p.notebookTitle=notebookTitle(p);p.rev=1;await notePut('pages',p);groups.set(key,{key,p,pages:[p],at:n.updatedAt||date})}}
   return [...groups.values()];
 }
 function notebookSubject(p){return p.notebookSubject||courseOptions().find(([id])=>id===p.courseKey)?.[1]||'General'}
@@ -252,10 +254,10 @@ function bindNotebookOrganization(){
   $('#manageNotebookBtn').addEventListener('click',run(showManageNotebook));$('#manageActiveNotebookBtn').addEventListener('click',()=>{actionNotebookKey=drawCourse+'::'+drawDate;run(showManageNotebook)()});$('#cancelManageNotebookBtn').addEventListener('click',()=>$('#manageNotebookDialog').hidden=true);$('#manageNotebookForm').addEventListener('submit',e=>{e.preventDefault();run(saveNotebookOrganization)()});$('#notebookSort').addEventListener('change',()=>{saveJson('warriorNotebookSortV1',$('#notebookSort').value);run(renderNotebookLibrary)()});$('#notebookSort').value=loadJson('warriorNotebookSortV1','subject');
   const grid=$('#notebookGrid');let dragged='';grid.addEventListener('dragstart',e=>{dragged=e.target.closest('[data-notebook-entry]')?.dataset.notebookEntry||'';if(dragged)e.dataTransfer.setData('text/plain',dragged)});grid.addEventListener('dragover',e=>{if(e.target.closest('[data-notebook-entry]'))e.preventDefault()});grid.addEventListener('drop',e=>{e.preventDefault();const target=e.target.closest('[data-notebook-entry]')?.dataset.notebookEntry;if(dragged&&target)run(()=>reorderNotebooks(dragged,target))()});grid.addEventListener('click',async e=>{const b=e.target.closest('[data-note-move]');if(!b)return;e.stopPropagation();const entries=[...grid.querySelectorAll('[data-notebook-entry]')],i=entries.findIndex(e=>e.dataset.notebookEntry===b.dataset.key),target=entries[i+(b.dataset.noteMove==='up'?-1:1)];if(target)await reorderNotebooks(b.dataset.key,target.dataset.notebookEntry)});
   $('#openHomeNotebooksBtn')?.addEventListener('click',()=>setView('notes'));$('#homeNotebookGrid')?.addEventListener('click',e=>{const b=e.target.closest('[data-home-notebook]');if(b){setView('notes');openNotebookFile(b.dataset.homeNotebook).catch(err=>noteStatus(String(err),'error'))}});
-  $('#exportPdfQuickBtn').addEventListener('click',()=>{actionNotebookKey=drawCourse+'::'+drawDate;run(()=>exportNotebookPDF())()});$('#quickEraserBtn').addEventListener('click',()=>selectNoteTool(drawTool==='eraser'?'pen':'eraser'));$('#moreNoteToolsBtn').addEventListener('click',()=>{const open=$('#notesEditor').classList.toggle('show-extra-tools');$('#moreNoteToolsBtn').setAttribute('aria-expanded',String(open));$('#moreNoteToolsBtn').textContent=open?'Fewer tools':'More tools'});
+  $('#exportPdfQuickBtn').addEventListener('click',()=>{actionNotebookKey=drawCourse+'::'+drawDate;run(()=>exportNotebookPDF())()});$('#quickEraserBtn').addEventListener('click',()=>selectNoteTool(drawTool==='eraser'?'pen':'eraser'));
 }
 
-async function openNotebookFile(key){actionNotebookKey=key;saveJson('warriorLastNotebookV1',key);const split=key.lastIndexOf('::'),vp=$('#drawingViewport');vp.inert=true;try{notebookZoom=1;noteCameraNeedsCenter=true;await switchDrawContext(key.slice(0,split),key.slice(split+2));notesScreen='editor';applyNotesScreen();await renderNotes();requestAnimationFrame(()=>{applyNotebookWidth();centerNotebookCamera();maybeGrowInfinitePaper().catch(()=>{})})}finally{vp.inert=false}}
+async function openNotebookFile(key){actionNotebookKey=key;saveJson('warriorLastNotebookV1',key);const split=key.lastIndexOf('::'),vp=$('#drawingViewport');vp.inert=false;vp.setAttribute('aria-busy','true');try{notebookZoom=1;noteCameraNeedsCenter=true;await switchDrawContext(key.slice(0,split),key.slice(split+2));notesScreen='editor';applyNotesScreen();await renderNotes();requestAnimationFrame(()=>{applyNotebookWidth();centerNotebookCamera();maybeGrowInfinitePaper().catch(()=>{})})}finally{vp.inert=false;vp.removeAttribute('aria-busy')}}
 async function showNotebookFiles(){stopNotebookMomentum();await finishNoteInteraction();notesScreen='library';applyNotesScreen();await renderNotebookLibrary()}
 async function showNewNotebook(){const opts=courseOptions(),known=new Set(opts.map(([,name])=>subjectIdentity(name)));for(const p of await noteAll('pages')){const name=notebookSubject(p);if(hasNamedSubject(name)&&!known.has(subjectIdentity(name))){known.add(subjectIdentity(name));opts.push(['subject-'+subjectIdentity(name),name])}}$('#newNotebookSubject').innerHTML='<option value="general">General / choose a subject</option>'+opts.map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');$('#newNotebookDialog').hidden=false;$('#newNotebookName').value='';$('#newNotebookName').focus()}
 async function createNotebookFromForm(){const name=$('#newNotebookName').value.trim();if(!name)return;await finishNoteInteraction();const course=`book-${crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)}`,date=localDateKey(new Date()),p=makePage(course,date,0,{dirty:true});p.notebookTitle=name;p.notebookSubject=$('#newNotebookSubject').selectedOptions[0]?.textContent||'General';p.notebookCover=hasNamedSubject(p.notebookSubject)?await colorForSubject(p.notebookSubject):$('#newNotebookCover').value;p.paper=$('#newNotebookPaper').value;p.rev=1;await notePut('pages',p);await mirrorNoteToDisk(p);$('#newNotebookDialog').hidden=true;scheduleNoteCloud(800);await openNotebookFile(noteGroupKey(p))}
@@ -316,9 +318,9 @@ function paintNoteZoomPreview(){
   }
 }
 function endNoteZoomPreview(){
-  if(!noteZoomPreview)return;
-  repaintNoteAfterZoom();
   $('#drawingViewport').classList.remove('note-zoom-preview');
+  if(!noteZoomPreview){document.getElementById('noteZoomPreview')?.remove();return;}
+  repaintNoteAfterZoom();
   noteZoomPreview.canvas.remove();noteZoomPreview=null;
 }
 function setNotebookZoom(value,anchor){
@@ -343,7 +345,7 @@ function repaintNoteAfterZoom(){
 }
 function resetNotebookView(){endNoteZoomPreview();stopNotebookMomentum();notebookZoom=1;noteCameraNeedsCenter=true;applyNotebookWidth();centerNotebookCamera()}
 let markerLiveBase=null;
-function selectNoteTool(tool){if(drawing)recoverNoteInput();if(drawTool!==tool){saveJson(drawTool==='highlighter'?'warriorMarkerStyle':'warriorPenStyle',{color:drawColor,width:drawWidth});const settings=loadJson(tool==='highlighter'?'warriorMarkerStyle':'warriorPenStyle',tool==='highlighter'?{color:'#ffe45e',width:12}:{color:'#11151d',width:4});drawColor=settings.color;drawWidth=settings.width;$('#drawColor').value=drawColor;$('#drawWidth').value=drawWidth;}selectedItemIds.clear();if(['pencil','select','lasso','text','line','rectangle','ellipse'].includes(tool)){$('#notesEditor').classList.add('show-extra-tools');$('#moreNoteToolsBtn').setAttribute('aria-expanded','true');$('#moreNoteToolsBtn').textContent='Fewer tools'}drawTool=tool;selectedItemId='';selectedStrokeIds.clear();itemGesture=null;$$('.draw-tool').forEach(x=>x.classList.toggle('active',x.dataset.tool===tool));updateCanvasInputMode();updateItemTools();const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}
+function selectNoteTool(tool){const popup=$('#noteToolPopover');if(popup)popup.hidden=true; if(drawing)recoverNoteInput();if(drawTool!==tool){saveJson(drawTool==='highlighter'?'warriorMarkerStyle':'warriorPenStyle',{color:drawColor,width:drawWidth});const settings=loadJson(tool==='highlighter'?'warriorMarkerStyle':'warriorPenStyle',tool==='highlighter'?{color:'#ffe45e',width:12}:{color:'#11151d',width:4});drawColor=settings.color;drawWidth=settings.width;$('#drawColor').value=drawColor;$('#drawWidth').value=drawWidth;}selectedItemIds.clear();drawTool=tool;selectedItemId='';selectedStrokeIds.clear();itemGesture=null;$$('.draw-tool').forEach(x=>x.classList.toggle('active',x.dataset.tool===tool));updateCanvasInputMode();updateItemTools();const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}
 function protectedNoteEditor(){return currentView==='notes'&&notesScreen==='editor'}
 function penIsActive(){return drawing&&inkPointerType==='pen'&&inkPointerId!==null&&activePenPointers.has(inkPointerId)}
 function blockNoteTouch(e){
@@ -369,7 +371,7 @@ function bindNotePalmProtection(){
     }else if(blockNoteTouch(e)){if(!e.target.closest('#drawingViewport')&&Date.now()-lastNoteInputAt>250){recoverNoteInput()}else{blockedNoteTouches.add(e.pointerId);stop(e)}}else if(e.pointerType==='touch')rejectedClicks.delete(e.target)
   },{capture:true,passive:false});
   document.addEventListener('pointermove',e=>{
-    if(e.pointerType==='pen'&&e.buttons===0&&e.pressure===0&&(penIsActive()||drawing))recoverNoteInput();
+    // Zero-pressure samples may occur during a stroke; only up/cancel ends it.
     if(blockNoteTouch(e)){blockedNoteTouches.add(e.pointerId);stop(e)}
   },{capture:true,passive:false});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,e=>{
@@ -382,10 +384,10 @@ function bindNotePalmProtection(){
     if(blockNoteTouch(e)||(protectedNoteEditor()&&!!e.target?.closest?.('#drawingViewport')&&((rejectedClicks.get(e.target)||0)>performance.now()||e.sourceCapabilities?.firesTouchEvents&&penIsActive())))stop(e);
   },{capture:true,passive:false});
   const reset=()=>{recoverNoteInput();endNoteZoomPreview();activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();notePinch=null;noteGestureLocked=false};
-  window.addEventListener('blur',reset);window.addEventListener('pagehide',reset);setInterval(()=>{if(protectedNoteEditor()&&(drawing||penIsActive())&&Date.now()-lastNoteInputAt>8000)reset()},1500);
+  window.addEventListener('blur',reset);window.addEventListener('pagehide',reset);setInterval(()=>{if(protectedNoteEditor()&&(drawing||penIsActive()||noteGestureLocked||noteTouchPoints.size)&&Date.now()-lastNoteInputAt>8000)reset()},1500);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
 }
-function recoverNoteInput(){markerLiveBase=null;if(drawing){journalLiveInk();drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];scheduleInkSave()}activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();notePinch=null;noteGestureLocked=false;stopNotebookMomentum();endNoteZoomPreview()}
+function recoverNoteInput(){flushInkPaint();clearTimeout(inkJournalTimer);inkJournalTimer=null;const captured=inkPointerId;for(const c of $$('#infinitePaper canvas')){try{if(captured!==null&&c.hasPointerCapture?.(captured))c.releasePointerCapture(captured)}catch(_){}}markerLiveBase=null;if(drawing){journalLiveInk();drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];scheduleInkSave()}activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();noteNativeTouchActive=false;notePinch=null;noteGestureLocked=false;stopNotebookMomentum();endNoteZoomPreview()}
 function cancelInkForPinch(){if(drawing&&inkPointerId!==null){localStorage.removeItem(LIVE_INK_KEY);if(inkBefore)applyUndoState(inkBefore);if(inkUndoPushed&&undoStack.length)undoStack.pop();activePageChanged=inkBeforeChanged;clearDrawingJournal({...activePage,rev:(Number(activePage.rev)||0)+1});drawing=false;liveStroke=null;inkPointerId=null;itemGesture=null;strokeMove=null;lassoPath=[];const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}}
 function stopNotebookMomentum(){if(noteMomentumFrame)cancelAnimationFrame(noteMomentumFrame);noteMomentumFrame=0}
 function startNotebookMomentum(vx,vy){stopNotebookMomentum();const vp=$('#drawingViewport');vx=Math.max(-3,Math.min(3,vx));vy=Math.max(-3,Math.min(3,vy));let last=performance.now();const step=now=>{const dt=Math.min(32,Math.max(1,now-last));last=now;const x=vp.scrollLeft,y=vp.scrollTop;vp.scrollLeft+=vx*dt;vp.scrollTop+=vy*dt;const decay=Math.exp(-dt/220);vx*=decay;vy*=decay;if(vp.scrollLeft===x)vx=0;if(vp.scrollTop===y)vy=0;if(Math.hypot(vx,vy)>.025&&currentView==='notes'&&notesScreen==='editor')noteMomentumFrame=requestAnimationFrame(step);else noteMomentumFrame=0};noteMomentumFrame=requestAnimationFrame(step)}
@@ -397,7 +399,7 @@ function preparePenInput(){
   noteTouchPoints.clear();notePinch=null;noteGestureLocked=false;
 }
 function bindNotebookGestures(){
-  const vp=$('#drawingViewport');let nativeTouchActive=false;
+  const vp=$('#drawingViewport');
   const stopDefault=e=>{if(e.cancelable)e.preventDefault()};
   const contactsStart=()=>{
     stopNotebookMomentum();if(noteTouchPoints.size>=2){
@@ -406,7 +408,7 @@ function bindNotebookGestures(){
     }
   };
   const move=(id,x,y,e)=>{
-    const last=noteTouchPoints.get(id);if(!last)return;stopDefault(e);
+    lastNoteInputAt=Date.now();const last=noteTouchPoints.get(id);if(!last)return;stopDefault(e);
     const t=performance.now(),dt=Math.max(8,t-last.t),dx=last.x-x,dy=last.y-y;
     noteTouchPoints.set(id,{...last,x,y,t,vx:dx/dt,vy:dy/dt});
     if(noteTouchPoints.size>=2&&notePinch){
@@ -423,18 +425,19 @@ function bindNotebookGestures(){
   };
   // Safari exposes native touch lists even when pointer capture/width reporting differs.
   vp.addEventListener('touchstart',e=>{
-    const fingers=[...e.touches].filter(t=>t.touchType!=='stylus');if(!fingers.length)return;
+    const fingers=[...e.touches].filter(t=>t.touchType!=='stylus');if(!fingers.length)return;lastNoteInputAt=Date.now();const present=new Set(fingers.map(t=>t.identifier));for(const id of noteTouchPoints.keys())if(!present.has(id))noteTouchPoints.delete(id);if(noteTouchPoints.size<2){notePinch=null;noteGestureLocked=false;endNoteZoomPreview()}
     if(!penIsActive()&&!drawing)for(const t of e.changedTouches)rejectedNativeTouches.delete(t.identifier);
     stopDefault(e);
     if(['lasso','select'].includes(drawTool)&&fingers.length===1&&!penIsActive())return;
     if(penIsActive()||drawing&&!fingerDraw){for(const t of fingers)rejectedNativeTouches.add(t.identifier);return}
     if(fingerDraw&&drawTool!=='hand'&&fingers.length===1)return;
-    if(!nativeTouchActive){noteTouchPoints.clear();notePinch=null;noteGestureLocked=false}nativeTouchActive=true;
+    if(!noteNativeTouchActive){noteTouchPoints.clear();notePinch=null;noteGestureLocked=false}noteNativeTouchActive=true;
     for(const t of fingers)if(!rejectedNativeTouches.has(t.identifier)&&!noteTouchPoints.has(t.identifier))noteTouchPoints.set(t.identifier,{x:t.clientX,y:t.clientY,t:performance.now(),vx:0,vy:0,pan:true});
     contactsStart();
   },{passive:false});
   vp.addEventListener('touchmove',e=>{
-    stopDefault(e);if(penIsActive()||!nativeTouchActive)return;
+    if(['lasso','select'].includes(drawTool)&&!noteNativeTouchActive)return;
+    stopDefault(e);if(penIsActive()||!noteNativeTouchActive)return;
     const changed=Array.from(e.changedTouches).filter(t=>t.touchType!=='stylus'&&!rejectedNativeTouches.has(t.identifier)&&noteTouchPoints.has(t.identifier));
     if(noteTouchPoints.size>=2&&notePinch){
       for(const t of changed){const last=noteTouchPoints.get(t.identifier);noteTouchPoints.set(t.identifier,{...last,x:t.clientX,y:t.clientY,t:performance.now()})}
@@ -445,19 +448,20 @@ function bindNotebookGestures(){
     }else for(const t of changed)move(t.identifier,t.clientX,t.clientY,e);
   },{passive:false});
   for(const type of ['touchend','touchcancel'])vp.addEventListener(type,e=>{
-    stopDefault(e);for(const t of e.changedTouches){if(nativeTouchActive)end(t.identifier,type==='touchcancel');rejectedNativeTouches.delete(t.identifier)}
-    if(![...e.touches].some(t=>t.touchType!=='stylus'))nativeTouchActive=false;
+    stopDefault(e);for(const t of e.changedTouches){if(noteNativeTouchActive)end(t.identifier,type==='touchcancel');rejectedNativeTouches.delete(t.identifier)}
+    if(![...e.touches].some(t=>t.touchType!=='stylus'))noteNativeTouchActive=false;
   },{passive:false});
   vp.addEventListener('pointerdown',e=>{
+    if(!drawing&&!e.buttons&&inkPointerId!==null)recoverNoteInput();
     if(e.pointerType==='pen'){stopNotebookMomentum();return}
-    if(e.pointerType==='touch'&&(nativeTouchActive||penIsActive()))return;
+    if(e.pointerType==='touch'&&(noteNativeTouchActive||penIsActive()))return;
     const onPaper=!!e.target.closest('canvas[data-page-key]');if(onPaper&&['lasso','select'].includes(drawTool)&&!noteReadOnly)return;const pan=noteReadOnly||!onPaper||drawTool==='hand'||e.pointerType==='touch'&&!fingerDraw;
     if(e.pointerType!=='touch'&&!pan||e.pointerType==='mouse'&&e.button!==0)return;
     noteTouchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY,t:performance.now(),vx:0,vy:0,pan});contactsStart();
     if(pan)try{vp.setPointerCapture(e.pointerId)}catch(_){}
   },{capture:true});
-  vp.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&nativeTouchActive||penIsActive())return;move(e.pointerId,e.clientX,e.clientY,e)},{capture:true,passive:false});
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,e=>{if(e.pointerType==='touch'&&nativeTouchActive)return;if(noteTouchPoints.has(e.pointerId))end(e.pointerId,type!=='pointerup')},{capture:true});
+  vp.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&noteNativeTouchActive||penIsActive())return;move(e.pointerId,e.clientX,e.clientY,e)},{capture:true,passive:false});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,e=>{if(e.pointerType==='touch'&&noteNativeTouchActive)return;if(noteTouchPoints.has(e.pointerId))end(e.pointerId,type!=='pointerup')},{capture:true});
   for(const type of ['gesturestart','gesturechange','gestureend'])vp.addEventListener(type,e=>{if(e.cancelable)e.preventDefault()},{passive:false});
   vp.addEventListener('selectstart',e=>e.preventDefault());vp.addEventListener('contextmenu',e=>e.preventDefault());
   vp.addEventListener('wheel',e=>{stopNotebookMomentum();if(e.ctrlKey||e.metaKey){stopDefault(e);setNotebookZoom(notebookZoom*Math.exp(-e.deltaY*.008),{x:e.clientX,y:e.clientY})}},{passive:false});
@@ -558,12 +562,31 @@ function updateCanvasInputMode(){
 }
 function journalLiveInk(){if(!activePage||!liveStroke)return;try{saveJson(LIVE_INK_KEY,{pageKey:activePage.key,stroke:liveStroke});lastStrokeSafetySaveAt=Date.now()}catch(e){log('live-ink-journal-error',{error:String(e)})}}
 function scheduleInkSave(){clearTimeout(noteInkSaveTimer);noteInkSaveTimer=setTimeout(()=>{if(drawing){scheduleInkSave();return}saveActiveDrawing({checkpoint:false}).catch(e=>noteStatus(String(e.message||e),'error'))},200)}
+let inkPaintFrame=0,inkPaintPending=null,inkJournalTimer=null;
+function flushInkPaint(){
+  if(inkPaintFrame)cancelAnimationFrame(inkPaintFrame);inkPaintFrame=0;
+  const job=inkPaintPending;inkPaintPending=null;if(!job||!job.canvas.isConnected)return;
+  if(job.stroke.tool==='highlighter'&&markerLiveBase){const ctx=job.canvas.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}
+  else drawStroke(job.canvas.getContext('2d'),{...job.stroke,points:job.points});
+}
 function appendInkEvents(e,c){
   if(!liveStroke||!activePage)return;
-  const r=c.getBoundingClientRect(),sx=c.width/r.width,sy=c.height/r.height,coalesced=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[],events=[...coalesced,e],added=[];
-  const first=liveStroke.points[liveStroke.points.length-1];let last=first;
-  for(const ev of events){if(!Number.isFinite(ev.clientX)||!Number.isFinite(ev.clientY))continue;const pt={x:(ev.clientX-r.left)*sx,y:(ev.clientY-r.top)*sy,p:Number(ev.pressure)||last.p||.5};if(Math.hypot(pt.x-last.x,pt.y-last.y)>.001){liveStroke.points.push(pt);added.push(pt);last=pt}}
-  if(added.length){activePageChanged=true;if(liveStroke.tool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),{...liveStroke,points:[first,...added]})}
+  const r=c.getBoundingClientRect(),sx=c.width/r.width,sy=c.height/r.height;
+  const coalesced=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
+  const events=[...coalesced,e],added=[];let last=liveStroke.points.at(-1);
+  for(const ev of events){
+    if(!Number.isFinite(ev.clientX)||!Number.isFinite(ev.clientY))continue;
+    if(Number.isFinite(ev.timeStamp)&&ev.timeStamp<=(liveStroke.lastSampleTime??-Infinity))continue;
+    const pt={x:(ev.clientX-r.left)*sx,y:(ev.clientY-r.top)*sy,p:notePressure(ev,last.p)};
+    liveStroke.lastSampleTime=ev.timeStamp;
+    if(Math.hypot(pt.x-last.x,pt.y-last.y)>.001||Math.abs(pt.p-last.p)>.01){liveStroke.points.push(pt);added.push(pt);last=pt}
+  }
+  if(!added.length)return;
+  activePageChanged=true;
+  if(!inkPaintPending)inkPaintPending={canvas:c,stroke:liveStroke,points:[liveStroke.points[liveStroke.points.length-added.length-1]]};
+  inkPaintPending.points.push(...added);
+  if(!inkPaintFrame)inkPaintFrame=requestAnimationFrame(flushInkPaint);
+  if(!inkJournalTimer)inkJournalTimer=setTimeout(()=>{inkJournalTimer=null;if(drawing)journalLiveInk()},1000);
 }
 function bindCanvas(c){
   c.addEventListener('pointerdown',e=>{
@@ -585,19 +608,20 @@ function bindCanvas(c){
     if(inkTool==='eraser'){eraseAt(p);liveStroke=null}
     else{liveStroke={id:`s${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,tool:inkTool,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value||'fountain',points:[p]};activePage.strokes.push(liveStroke);if(inkTool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),liveStroke);journalLiveInk()}
   },{passive:false});
-  c.addEventListener('pointermove',e=>{
+  const moveInk=e=>{
     if(!drawing||e.pointerId!==inkPointerId||!activePage||activePage.key!==c.dataset.pageKey||noteGestureLocked)return;
     e.preventDefault();lastNoteInputAt=Date.now();const coalesced=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[],events=coalesced.length?coalesced:[e],p=canvasPoint(events[events.length-1],c);
     if(inkTool==='select'){moveItemGesture(p);return}
-    if(inkTool==='lasso'){if(strokeMove){const b=strokeMove.bounds,origin={x:b.x+b.w/2,y:b.y+b.h/2},start=strokeMove.start,strokes=structuredClone(strokeMove.original.filter(st=>selectedStrokeIds.has(st.id))),items=structuredClone(strokeMove.items||[]);const options=strokeMove.mode==='rotate'?{angle:(Math.atan2(p.y-origin.y,p.x-origin.x)-Math.atan2(start.y-origin.y,start.x-origin.x))*180/Math.PI,origin}:strokeMove.mode==='resize'?{scale:Math.max(.1,Math.min(10,Math.hypot(p.x-origin.x,p.y-origin.y)/Math.max(1,Math.hypot(start.x-origin.x,start.y-origin.y)))),origin}:{dx:p.x-start.x,dy:p.y-start.y};WarriorNotebookCore.transform(strokes,items,options);const changed=new Map(strokes.map(st=>[st.id,st]));activePage.strokes=strokeMove.original.map(st=>changed.get(st.id)||st);for(const it of items){const current=findActiveItem(it.id);if(current)Object.assign(current,it)}activePageChanged=true}else lassoPath.push(p);drawPageToCanvas(activePage,c);return}
+    if(inkTool==='lasso'){if(strokeMove){const b=strokeMove.bounds,origin={x:b.x+b.w/2,y:b.y+b.h/2},start=strokeMove.start,strokes=structuredClone(strokeMove.original.filter(st=>selectedStrokeIds.has(st.id))),items=structuredClone(strokeMove.items||[]);const options=strokeMove.mode==='rotate'?{angle:(Math.atan2(p.y-origin.y,p.x-origin.x)-Math.atan2(start.y-origin.y,start.x-origin.x))*180/Math.PI,origin}:strokeMove.mode==='resize'?{scale:Math.max(.1,Math.min(10,Math.hypot(p.x-origin.x,p.y-origin.y)/Math.max(1,Math.hypot(start.x-origin.x,start.y-origin.y)))),origin}:{dx:p.x-start.x,dy:p.y-start.y};WarriorNotebookCore.transform(strokes,items,options);const changed=new Map(strokes.map(st=>[st.id,st]));activePage.strokes=strokeMove.original.map(st=>changed.get(st.id)||st);for(const it of items){const current=findActiveItem(it.id);if(current)Object.assign(current,it)}activePageChanged=true}else for(const sample of [...events,e]){const q=canvasPoint(sample,c),last=lassoPath.at(-1);if(!last||Math.hypot(q.x-last.x,q.y-last.y)>.1)lassoPath.push(q)}drawPageToCanvas(activePage,c);return}
     if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,p);activePageChanged=true;drawPageToCanvas(activePage,c)}
     else if(inkTool==='eraser'){for(const ev of [...events,e])eraseAt(canvasPoint(ev,c))}else appendInkEvents(e,c);
-    if(activePageChanged&&Date.now()-lastStrokeSafetySaveAt>350)journalLiveInk()
-  },{passive:false});
-  const end=async e=>{if(!drawing||e.pointerId!==inkPointerId||activePage?.key!==c.dataset.pageKey)return;lastNoteInputAt=Date.now();if(e.type==='pointerup'){if(inkTool==='eraser')eraseAt(canvasPoint(e,c));if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,canvasPoint(e,c));drawPageToCanvas(activePage,c)}else if(liveStroke)appendInkEvents(e,c)}journalLiveInk();drawing=false;inkPointerId=null;try{c.releasePointerCapture?.(e.pointerId)}catch(_){}
+  };
+  c.addEventListener('pointermove',moveInk,{passive:false});
+  if('onpointerrawupdate' in window)c.addEventListener('pointerrawupdate',moveInk,{passive:false});
+  const end=async e=>{if(!drawing||e.pointerId!==inkPointerId||activePage?.key!==c.dataset.pageKey)return;lastNoteInputAt=Date.now();if(e.type==='pointerup'){if(inkTool==='eraser')eraseAt(canvasPoint(e,c));if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,canvasPoint(e,c));drawPageToCanvas(activePage,c)}else if(liveStroke)appendInkEvents(e,c)}flushInkPaint();clearTimeout(inkJournalTimer);inkJournalTimer=null;journalLiveInk();drawing=false;inkPointerId=null;try{c.releasePointerCapture?.(e.pointerId)}catch(_){}
     if(e.pointerType==='pen')lastPenInputAt=performance.now();
     if(inkTool==='lasso'){if(!strokeMove&&lassoPath.length>2){for(const st of activePage.strokes||[])if(lassoHitsPoints(st.points||[],lassoPath))selectedStrokeIds.add(st.id);for(const it of [...activePage.images||[],...activePage.attachments||[]])if(!it.locked&&lassoHitsItem(it,lassoPath))selectedItemIds.add(it.id)}strokeMove=null;lassoPath=[];updateItemTools();drawPageToCanvas(activePage,c)}
-    if(inkTool==='highlighter')drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select')itemGesture=null;liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
+    if(liveStroke)drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select')itemGesture=null;liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
   for(const type of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(type,e=>end(e).catch(err=>noteStatus(String(err.message||err),'error')),{passive:false});
   c.addEventListener('dblclick',e=>{if(drawTool!=='select')return;if(activePage?.key!==c.dataset.pageKey&&!setActivePageByKey(c.dataset.pageKey))return;const it=notebookItemAt(canvasPoint(e,c));if(it){selectedItemId=it.id;updateItemTools();if(it.kind==='text'){const text=prompt('Edit text',it.text||it.name);if(text!==null){pushUndo();Object.assign(findActiveItem(it.id),{text,name:text});activePageChanged=true;drawPageToCanvas(activePage,c);saveActiveDrawing().catch(()=>{})}}else openSelectedItem().catch(()=>{})}})
 }
@@ -814,7 +838,7 @@ function bind(){
   document.addEventListener('click',e=>{const td=e.target.closest('[data-todo-toggle]');if(td){e.preventDefault();e.stopPropagation();toggleTodoMobile(td.dataset.todoToggle);return}const ts=e.target.closest('[data-todo-subadd]');if(ts){e.preventDefault();e.stopPropagation();addSubTodoMobile(ts.dataset.todoSubadd);return}const ad=e.target.closest('[data-assignment-done]');if(ad){e.preventDefault();e.stopPropagation();toggleAssignmentDoneMobile(ad.dataset.assignmentDone);return}});
 $('#assignmentImportance').addEventListener('change',renderAssignments);$('#assignmentSort').addEventListener('change',renderAssignments);$('#assignmentFilter').addEventListener('change',renderAssignments);$('#assignmentSearch').addEventListener('input',renderAssignments);$('#calPrev').addEventListener('click',()=>{calCursor=new Date(calCursor.getFullYear(),calCursor.getMonth()-1,1);renderCalendar()});$('#calNext').addEventListener('click',()=>{calCursor=new Date(calCursor.getFullYear(),calCursor.getMonth()+1,1);renderCalendar()});$('#calendarGrid').addEventListener('click',e=>{const b=e.target.closest('[data-date]');if(b){calSelected=b.dataset.date;renderCalendar()}});$('#dayTabs').addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(b){selectedDay=b.dataset.day;renderSchedule()}});
   $('#exitNotesBtn')?.addEventListener('click',()=>{if(notesScreen==='editor')showNotebookFiles().catch(e=>noteStatus(String(e),'error'));else setView('today')});$('#quickSyncNotesBtn')?.addEventListener('click',()=>connectNotes({forcePull:true}).catch(e=>noteStatus(String(e.message||e),'error')));$('#notesCourse').addEventListener('change',()=>switchDrawContext($('#notesCourse').value,drawDate));$('#notesDate').addEventListener('change',()=>switchDrawContext(drawCourse,$('#notesDate').value));$('#prevNoteDayBtn').addEventListener('click',()=>switchDrawContext(drawCourse,addDays(drawDate,-1)));$('#nextNoteDayBtn').addEventListener('click',()=>switchDrawContext(drawCourse,addDays(drawDate,1)));$('#todayNoteBtn').addEventListener('click',()=>switchDrawContext(drawCourse,localDateKey(new Date())));$('#noteDayChips').addEventListener('click',e=>{const b=e.target.closest('[data-note-date]');if(b)switchDrawContext(drawCourse,b.dataset.noteDate)});$('#prevCourseBtn').addEventListener('click',()=>cycleCourse(-1));$('#nextCourseBtn').addEventListener('click',()=>cycleCourse(1));
-  $$('.draw-tool').forEach(b=>b.addEventListener('click',()=>selectNoteTool(b.dataset.tool)));$('#drawColor').addEventListener('input',e=>drawColor=e.target.value);$('#drawWidth').addEventListener('input',e=>drawWidth=Number(e.target.value)||4);$('#paperStyle').addEventListener('change',async e=>{if(!activePage)return;activePage.paper=e.target.value;activePageChanged=true;const c=activeCanvas();if(c)drawPageToCanvas(activePage,c);await saveActiveDrawing({checkpoint:true})});$('#fingerDrawBtn').addEventListener('click',()=>{fingerDraw=!fingerDraw;saveJson('warriorNotesTouchWritingV11',fingerDraw);updateCanvasInputMode()});$('#undoDrawBtn').addEventListener('click',undoDrawing);$('#redoDrawBtn').addEventListener('click',redoDrawing);
+  $$('.draw-tool').forEach(b=>b.addEventListener('click',()=>{const tool=b.dataset.tool,popup=$('#noteToolPopover'),open=popup&&popup.hidden&&drawTool===tool&&['pen','pencil','highlighter','eraser'].includes(tool);selectNoteTool(tool);if(popup){popup.dataset.settingsTool=tool;popup.hidden=!open}}));$('#drawColor').addEventListener('input',e=>drawColor=e.target.value);$('#drawWidth').addEventListener('input',e=>drawWidth=Number(e.target.value)||4);$('#paperStyle').addEventListener('change',async e=>{if(!activePage)return;activePage.paper=e.target.value;activePageChanged=true;const c=activeCanvas();if(c)drawPageToCanvas(activePage,c);await saveActiveDrawing({checkpoint:true})});$('#fingerDrawBtn').addEventListener('click',()=>{fingerDraw=!fingerDraw;saveJson('warriorNotesTouchWritingV11',fingerDraw);updateCanvasInputMode()});$('#undoDrawBtn').addEventListener('click',undoDrawing);$('#redoDrawBtn').addEventListener('click',redoDrawing);
   $('#insertNoteItemBtn').addEventListener('click',openInsertSheet);$('#closeInsertBtn').addEventListener('click',closeInsertSheet);$('#closeInsertBackdrop').addEventListener('click',closeInsertSheet);$('#pickPhotosBtn').addEventListener('click',()=>$('#photoPickerInput').click());$('#takePhotoBtn').addEventListener('click',()=>$('#cameraPickerInput').click());$('#pickFilesBtn').addEventListener('click',()=>$('#noteFilePickerInput').click());$('#pasteImageBtn').addEventListener('click',pasteFromClipboard);$('#deleteItemBtn').addEventListener('click',deleteSelectedItem);$('#fitItemBtn').addEventListener('click',fitSelectedItem);$('#openItemBtn').addEventListener('click',()=>openSelectedItem().catch(e=>noteStatus(String(e.message||e),'error')));
   for(const [id,source] of [['photoPickerInput','photos'],['cameraPickerInput','camera'],['noteFilePickerInput','files']]){$(`#${id}`).addEventListener('change',e=>{const files=e.target.files;if(files?.length)insertFiles(files,{source}).catch(err=>noteStatus(String(err.message||err),'error'));e.target.value=''})}
   const vp=$('#drawingViewport');vp.addEventListener('dragover',e=>{e.preventDefault();vp.classList.add('drag-over')});vp.addEventListener('dragleave',()=>vp.classList.remove('drag-over'));vp.addEventListener('drop',e=>{e.preventDefault();vp.classList.remove('drag-over');if(e.dataTransfer?.files?.length)insertFiles(e.dataTransfer.files,{source:'drop'}).catch(err=>noteStatus(String(err.message||err),'error'))});document.addEventListener('paste',e=>{const files=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/'));if(files.length&&currentView==='notes'){e.preventDefault();insertFiles(files,{source:'paste-event'}).catch(err=>noteStatus(String(err.message||err),'error'))}});
@@ -953,14 +977,18 @@ async function applySubjectColor(subject,color){if(!hasNamedSubject(subject))ret
 function subjectGroupHeading(rows,i,sort){if(sort!=='subject'||i&&subjectIdentity(notebookSubject(rows[i-1].p))===subjectIdentity(notebookSubject(rows[i].p)))return '';return `<h3 class="notebook-subject-heading">${esc(notebookSubject(rows[i].p))}</h3>`}
 async function updateSubjectColorInputs(){const select=$('#newNotebookSubject'),label=$('#newNotebookCover')?.closest('label');if(select&&label){const subject=select.selectedOptions[0]?.textContent||'';label.hidden=hasNamedSubject(subject);if(hasNamedSubject(subject))$('#newNotebookCover').value=await colorForSubject(subject)}const subject=$('#manageNotebookSubject')?.value;if($('#manageCoverLabel'))$('#manageCoverLabel').textContent=hasNamedSubject(subject)?'Subject color · applies to all notebooks':'Notebook color'}
 function referenceForCurrentPaper(){return{groupKey:drawCourse+'::'+drawDate,pageKey:currentVisiblePageKey()||activePage?.key,title:notebookTitle(activePage),subject:notebookSubject(activePage),at:Date.now()}}
+function syncReviewTool(){if(reviewSubjectParam||!reviewFrame?.contentWindow)return;reviewFrame.contentWindow.postMessage({channel:reviewChannel,type:'warrior-review-tool',tool:drawTool,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value},location.origin)}
 function refreshSubjectReview(){if(reviewSubjectParam||!reviewFrame)return;const subject=notebookSubject(activePage);$('#subjectReviewTitle').textContent=subject+' · Review notes';if(!$('#subjectReviewPanel').hidden&&reviewFrameSubject!==subject){reviewFrameSubject=subject;const url=new URL(location.href);url.search='';url.searchParams.set('subject-review',subject);reviewChannel=crypto.randomUUID();url.searchParams.set('review-channel',reviewChannel);url.hash='notes';reviewFrame.src=url.href}}
 async function referenceCurrentPaper(){await finishNoteInteraction();const ref=referenceForCurrentPaper();if(reviewFrame?.contentWindow)reviewFrame.contentWindow.postMessage({channel:reviewChannel,type:'warrior-review-reference',reference:ref},location.origin)}
 function bindSubjectReview(){
- $('#newNotebookSubject')?.addEventListener('change',()=>updateSubjectColorInputs().catch(()=>{}));$('#newNotebookBtn')?.addEventListener('click',()=>setTimeout(()=>updateSubjectColorInputs().catch(()=>{}),0));$('#manageNotebookSubject')?.addEventListener('change',async()=>{await updateSubjectColorInputs();const subject=$('#manageNotebookSubject').value;if(hasNamedSubject(subject))$('#manageNotebookCover').value=await colorForSubject(subject)});
- if(reviewSubjectParam){document.body.classList.add('subject-review-child');const header=document.createElement('div');header.id='subjectReviewChildHeader';header.innerHTML=`<strong>${esc(reviewSubjectParam)} · Review notes</strong><div><button id="referenceReviewPaper" type="button">Reference current paper</button><button id="clearSubjectReview" type="button">Clear</button><button id="reviewHistoryToggle" type="button">History</button></div><div id="reviewReferenceList"></div><div id="reviewHistoryList" hidden></div>`;$('#notesEditor').before(header);$('#referenceReviewPaper').onclick=()=>parent.postMessage({channel:reviewChannel,type:'warrior-review-request-reference'},location.origin);$('#clearSubjectReview').onclick=run(clearSubjectReview);$('#reviewHistoryToggle').onclick=run(async()=>{$('#reviewHistoryList').hidden=!$('#reviewHistoryList').hidden;await renderReviewHistory()});window.addEventListener('message',e=>{if(e.origin!==location.origin||!reviewChannel||e.data?.channel!==reviewChannel||e.data?.type!=='warrior-review-reference')return;if(!notesBootReady||activePage?.notebookKind!=='subject-review')reviewQueuedReferences.push(e.data.reference);else addReviewReference(e.data.reference).catch(()=>{})});return}
- const tab=document.createElement('button');tab.id='subjectReviewTab';tab.type='button';tab.textContent='Review notes';tab.setAttribute('aria-expanded','false');const panel=document.createElement('aside');panel.id='subjectReviewPanel';panel.hidden=true;panel.innerHTML='<header><strong id="subjectReviewTitle">Subject review notes</strong><button id="closeSubjectReview" type="button" aria-label="Close review notes">×</button></header><p>Formulas, methods and things to revisit for this subject.</p><iframe title="Subject review notebook"></iframe>';$('#notesEditor').append(tab,panel);reviewFrame=panel.querySelector('iframe');tab.onclick=()=>{panel.hidden=!panel.hidden;tab.setAttribute('aria-expanded',String(!panel.hidden));refreshSubjectReview()};$('#closeSubjectReview').onclick=()=>{panel.hidden=true;tab.setAttribute('aria-expanded','false')};window.addEventListener('message',e=>{if(e.origin!==location.origin||!reviewChannel||e.data?.channel!==reviewChannel)return;if(e.data?.type==='warrior-review-request-reference')referenceCurrentPaper().catch(()=>{});if(e.data?.type==='warrior-review-open-reference'){const ref=e.data.reference;if(!ref||typeof ref.groupKey!=='string'||typeof ref.pageKey!=='string')return;run(async()=>{await openNotebookFile(ref.groupKey);await jumpNotebookPage(ref.pageKey)})()}});
+ document.addEventListener('pointerdown',e=>{const popup=$('#noteToolPopover');if(popup&&!e.target.closest('#noteToolPopover,.draw-tool'))popup.hidden=true});
+ for(const id of ['drawColor','drawWidth','penStyle'])$('#'+id)?.addEventListener('input',syncReviewTool);
+ document.querySelector('.drawing-toolbar')?.addEventListener('click',()=>queueMicrotask(syncReviewTool));
+ $('#newNotebookSubject')?.addEventListener('change',()=>updateSubjectColorInputs().catch(()=>{}));$('#newNotebookBtn')?.addEventListener('click',()=>setTimeout(()=>updateSubjectColorInputs().catch(()=>{}),0));$('#manageNotebookSubject')?.addEventListener('change',async()=>{await updateSubjectColorInputs();const subject=$('#manageNotebookSubject').value,picker=$('#manageNotebookCover'),before=picker.value;if(hasNamedSubject(subject)){const color=await colorForSubject(subject);if($('#manageNotebookSubject').value===subject&&picker.value===before)picker.value=color}});
+ if(reviewSubjectParam){document.body.classList.add('subject-review-child');const header=document.createElement('div');header.id='subjectReviewChildHeader';header.innerHTML=`<details><summary aria-label="Paper actions">⋯</summary><div><button id="referenceReviewPaper" type="button">Reference current paper</button><button id="clearSubjectReview" type="button">Clear</button><button id="reviewHistoryToggle" type="button">History</button></div><div id="reviewReferenceList"></div><div id="reviewHistoryList" hidden></div></details>`;$('#notesEditor').before(header);$('#referenceReviewPaper').onclick=()=>parent.postMessage({channel:reviewChannel,type:'warrior-review-request-reference'},location.origin);$('#clearSubjectReview').onclick=run(clearSubjectReview);$('#reviewHistoryToggle').onclick=run(async()=>{$('#reviewHistoryList').hidden=!$('#reviewHistoryList').hidden;await renderReviewHistory()});window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent||!reviewChannel||e.data?.channel!==reviewChannel)return;if(e.data.type==='warrior-review-tool'){const v=e.data;if(['pen','pencil','highlighter','eraser','lasso','hand'].includes(v.tool)){selectNoteTool(v.tool);drawColor=v.color;drawWidth=v.width;$('#drawColor').value=drawColor;$('#drawWidth').value=drawWidth;$('#penStyle').value=v.penStyle||'fountain'}return}if(e.data.type!=='warrior-review-reference')return;if(!notesBootReady||activePage?.notebookKind!=='subject-review')reviewQueuedReferences.push(e.data.reference);else addReviewReference(e.data.reference).catch(()=>{})});return}
+ const tab=document.createElement('button');tab.id='subjectReviewTab';tab.type='button';tab.textContent='✎';tab.setAttribute('aria-label','Open subject scratch paper');tab.setAttribute('aria-expanded','false');const panel=document.createElement('aside');panel.id='subjectReviewPanel';panel.hidden=true;panel.innerHTML='<header><strong id="subjectReviewTitle" hidden>Subject review notes</strong><button id="closeSubjectReview" type="button" aria-label="Close review notes">×</button></header><iframe title="Subject review notebook"></iframe>';$('#notesEditor').append(tab,panel);reviewFrame=panel.querySelector('iframe');tab.onclick=()=>{panel.hidden=!panel.hidden;tab.setAttribute('aria-expanded',String(!panel.hidden));refreshSubjectReview()};$('#closeSubjectReview').onclick=()=>{panel.hidden=true;tab.setAttribute('aria-expanded','false')};window.addEventListener('message',e=>{if(e.origin!==location.origin||!reviewChannel||e.data?.channel!==reviewChannel)return;if(e.data?.type==='warrior-review-ready')syncReviewTool();if(e.data?.type==='warrior-review-request-reference')referenceCurrentPaper().catch(()=>{});if(e.data?.type==='warrior-review-open-reference'){const ref=e.data.reference;if(!ref||typeof ref.groupKey!=='string'||typeof ref.pageKey!=='string')return;run(async()=>{await openNotebookFile(ref.groupKey);await jumpNotebookPage(ref.pageKey)})()}});
 }
-async function openSubjectReviewFromURL(){if(!reviewSubjectParam)return false;const key=subjectIdentity(reviewSubjectParam),course='subject-review-'+encodeURIComponent(key),date='2000-01-01';await finishNoteInteraction();let pages=await pagesFor(course,date);if(!pages.length){const page=makePage(course,date,0,{dirty:true});Object.assign(page,{notebookKind:'subject-review',notebookTitle:reviewSubjectParam+' · Review',notebookSubject:reviewSubjectParam,notebookCover:await colorForSubject(reviewSubjectParam),paper:'ruled'});await persistNotebookPage(page)}await openNotebookFile(course+'::'+date);document.title=reviewSubjectParam+' · Review notes';for(const ref of reviewQueuedReferences)await addReviewReference(ref);reviewQueuedReferences=[];await renderReviewReferences();scheduleNoteCloud(1000);return true}
+async function openSubjectReviewFromURL(){if(!reviewSubjectParam)return false;const key=subjectIdentity(reviewSubjectParam),course='subject-review-'+encodeURIComponent(key),date='2000-01-01';await finishNoteInteraction();let pages=await pagesFor(course,date);if(!pages.length){const page=makePage(course,date,0,{dirty:true});Object.assign(page,{notebookKind:'subject-review',notebookTitle:reviewSubjectParam+' · Review',notebookSubject:reviewSubjectParam,notebookCover:await colorForSubject(reviewSubjectParam),paper:'ruled'});await persistNotebookPage(page)}await openNotebookFile(course+'::'+date);document.title=reviewSubjectParam+' · Review notes';for(const ref of reviewQueuedReferences)await addReviewReference(ref);reviewQueuedReferences=[];await renderReviewReferences();parent.postMessage({channel:reviewChannel,type:'warrior-review-ready'},location.origin);scheduleNoteCloud(1000);return true}
 async function addReviewReference(ref){if(!ref||typeof ref.groupKey!=='string'||typeof ref.pageKey!=='string'||activePage?.notebookKind!=='subject-review')return;await finishNoteInteraction();const refs=activePage.subjectReferences||[];if(!refs.some(r=>r.pageKey===ref.pageKey))refs.push({groupKey:ref.groupKey,pageKey:ref.pageKey,title:String(ref.title||'Referenced notebook').slice(0,240),subject:String(ref.subject||''),at:Number(ref.at)||Date.now()});activePage.subjectReferences=refs;activePageChanged=true;await saveActiveDrawing({checkpoint:true});await renderReviewReferences()}
 async function renderReviewReferences(){const box=$('#reviewReferenceList');if(!box)return;const refs=new Map();for(const page of await pagesFor(drawCourse,drawDate))for(const ref of page.subjectReferences||[])refs.set(ref.pageKey,ref);box.replaceChildren();for(const ref of refs.values()){const button=document.createElement('button');button.type='button';button.className='review-reference';button.textContent='↗ '+ref.title;button.onclick=()=>parent.postMessage({channel:reviewChannel,type:'warrior-review-open-reference',reference:ref},location.origin);box.append(button)}}
 async function clearSubjectReview(){await finishNoteInteraction();const stamp=new Date().toISOString(),pages=await pagesFor(drawCourse,drawDate),first=pages[0];for(const page of pages){await checkpointPage(page);page.pageDeletedAt=stamp;page.reviewClearedAt=stamp;await persistNotebookPage(page)}const fresh=makePage(drawCourse,drawDate,0,{dirty:true});Object.assign(fresh,{notebookKind:'subject-review',notebookTitle:first?.notebookTitle||reviewSubjectParam+' · Review',notebookSubject:reviewSubjectParam,notebookCover:first?.notebookCover||defaultSubjectColor(reviewSubjectParam)});await persistNotebookPage(fresh);activePageIndex=0;await ensurePages();await renderReviewReferences();await renderReviewHistory();scheduleNoteCloud(500);noteStatus('Cleared · previous notes remain in History')}

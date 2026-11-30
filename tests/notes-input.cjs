@@ -6,7 +6,7 @@ const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname.replace(/\/$/,'/index.html')));
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
   if(process.env.NOTES_DESKTOP&&url.pathname==='/notes/desktop.js'){res.setHeader('Content-Type','text/javascript');res.end('window.WarriorNotesDesktop={loadState:async()=>({}),getTokens:async()=>null,accessToken:async()=>null,onAuthChange:()=>{},back:async()=>{},clearTokens:async()=>{}}');return}
-  try{let data=fs.readFileSync(file);if(file.endsWith('/app.js')||file.endsWith('\\app.js'))data=data.toString().replace('boot().catch(e=>',`window.__notesTest={snapshot:()=>({ready:notesBootReady,strokes:activePage?.strokes?.length||0,points:liveStroke?.points.length||0,drawing,inkPointerId,zoom:notebookZoom,touches:noteTouchPoints.size,tool:drawTool,fingerDraw}),pages:()=>noteAll('pages'),save:()=>finishNoteInteraction(),flush:flushDrawingCloud,restore:()=>restoreCloudNotes({background:true}),cloud:fn=>{accessToken=async()=>'fixture';graph=fn},zoom:setNotebookZoom,connection:setNotesConnection,holdEnsure:()=>{const original=pagesFor;window.__releaseEnsure=null;pagesFor=async(...args)=>{const rows=await original(...args);await new Promise(r=>window.__releaseEnsure=r);return rows};window.__pendingEnsure=ensurePages({preserveEditing:true}).finally(()=>pagesFor=original)}};\nboot().catch(e=>`);
+  try{let data=fs.readFileSync(file);if(file.endsWith('/app.js')||file.endsWith('\\app.js'))data=data.toString().replace('boot().catch(e=>',`window.__notesTest={snapshot:()=>({ready:notesBootReady,strokes:activePage?.strokes?.length||0,points:liveStroke?.points.length||0,drawing,inkPointerId,zoom:notebookZoom,touches:noteTouchPoints.size,tool:drawTool,selected:selectedStrokeIds.size,firstPoint:activePage?.strokes?.at(-1)?.points?.[0],fingerDraw}),pages:()=>noteAll('pages'),save:()=>finishNoteInteraction(),flush:flushDrawingCloud,restore:()=>restoreCloudNotes({background:true}),cloud:fn=>{accessToken=async()=>'fixture';graph=fn},zoom:setNotebookZoom,connection:setNotesConnection,holdEnsure:()=>{const original=pagesFor;window.__releaseEnsure=null;pagesFor=async(...args)=>{const rows=await original(...args);await new Promise(r=>window.__releaseEnsure=r);return rows};window.__pendingEnsure=ensurePages({preserveEditing:true}).finally(()=>pagesFor=original)}};\nboot().catch(e=>`);
     const ext=path.extname(file);res.setHeader('Content-Type',({'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[ext]||'application/octet-stream');res.end(data);
   }catch{res.writeHead(404).end()}
 });
@@ -99,6 +99,31 @@ const server=http.createServer((req,res)=>{
       return {flush,restore,id,same:canvas===document.querySelector('#infinitePaper canvas'),before:[before.x,before.y,before.width,before.height],after:[after.x,after.y,after.width,after.height]};
     });assert.equal(live.flush,false);assert(live.restore.deferred);assert(live.same);assert.deepEqual(live.after,live.before);assert.equal((await snap()).inkPointerId,live.id);
     await fire(canvas,'pointermove','pen',110,180,380);assert((await snap()).points>2);await fire(canvas,'pointerup','pen',110);
+    // A transient zero-pressure/zero-buttons sample must not truncate the pen stroke.
+    await fire(canvas,'pointerdown','pen',700);
+    await page.locator(canvas).evaluate(c=>c.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'pen',pointerId:700,clientX:130,clientY:320,pressure:0,buttons:0})));
+    assert((await snap()).drawing,'pressure dropout does not end a stroke');await fire(canvas,'pointermove','pen',700,145,340);await fire(canvas,'pointerup','pen',700);
+    // Capture a quick C from dense hardware samples, retaining pressure and raw-update dedup.
+    const quick=await page.evaluate(async()=>{
+      const c=document.querySelector('#infinitePaper canvas'),r=c.getBoundingClientRect(),before=__notesTest.snapshot().strokes;
+      const t=performance.now(),points=Array.from({length:81},(_,i)=>{const angle=(55+i*250/80)*Math.PI/180;return{x:r.left+r.width*.5+Math.cos(angle)*r.width*.16,y:r.top+r.height*.35+Math.sin(angle)*r.width*.16,p:.15+i/80*.75}});
+      const event=(type,i)=>{const p=points[i],e=new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'pen',pointerId:701,clientX:p.x,clientY:p.y,pressure:p.p,buttons:type==='pointerup'?0:1,button:0});Object.defineProperty(e,'timeStamp',{value:t+i+.01});return e};
+      c.dispatchEvent(event('pointerdown',0));
+      for(let i=1;i<81;i+=10){const end=Math.min(80,i+9),samples=points.slice(i,end+1).map((_,j)=>event('pointermove',i+j)),e=event('pointermove',end);Object.defineProperty(e,'getCoalescedEvents',{value:()=>samples});c.dispatchEvent(e);const raw=event('pointerrawupdate',end);Object.defineProperty(raw,'getCoalescedEvents',{value:()=>samples});c.dispatchEvent(raw)}
+      c.dispatchEvent(event('pointerup',80));await __notesTest.save();const strokes=(await __notesTest.pages()).flatMap(p=>p.strokes||[]),last=strokes.at(-1);
+      return{count:__notesTest.snapshot().strokes-before,points:last.points.length,pressure:[Math.min(...last.points.map(p=>p.p)),Math.max(...last.points.map(p=>p.p))],style:last.penStyle};
+    });
+    assert.equal(quick.count,1);assert.equal(quick.points,81,'all fast C samples survive and raw duplicates are removed');assert(quick.pressure[1]-quick.pressure[0]>.7);assert.equal(quick.style,'fountain');
+    // The lasso selects handwriting and a finger drags that same selection.
+    await page.locator('[data-tool=lasso]').click();
+    const selected=await page.evaluate(()=>{
+      const c=document.querySelector('#infinitePaper canvas'),r=c.getBoundingClientRect(),send=(type,id,x,y)=>c.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:r.left+x*r.width,clientY:r.top+y*r.height,buttons:type==='pointerup'?0:1,button:0}));
+      send('pointerdown',702,.25,.15);for(const [x,y]of [[.75,.15],[.75,.6],[.25,.6],[.25,.15]])send('pointermove',702,x,y);send('pointerup',702,.25,.15);
+      const before=__notesTest.snapshot();send('pointerdown',703,.5,.35);send('pointermove',703,.55,.39);send('pointerup',703,.55,.39);return {before,after:__notesTest.snapshot()};
+    });assert.equal(selected.before.tool,'lasso');assert(selected.before.selected>0,'lasso selects the C');assert(selected.after.firstPoint.x>selected.before.firstPoint.x,'finger moves selected ink');
+    await page.evaluate(()=>__notesTest.save());
+    assert.equal(await page.locator('#moreNoteToolsBtn').count(),0);assert(await page.locator('#noteToolPopover').isHidden());
+    await page.locator('[data-tool=pen]').click();await page.locator('[data-tool=pen]').click();assert(await page.locator('#noteToolPopover').isVisible());await page.locator('[data-tool=lasso]').click();assert(await page.locator('#noteToolPopover').isHidden());await page.locator('[data-tool=pen]').click();
     // A cloud refresh waiting for IndexedDB must discard its stale UI replacement.
     await page.waitForTimeout(1250);await page.evaluate(()=>__notesTest.holdEnsure());await page.waitForFunction(()=>typeof __releaseEnsure==='function');
     await fire(canvas,'pointerdown','pen',111);await page.evaluate(async()=>{__releaseEnsure();await __pendingEnsure});assert((await snap()).drawing);
