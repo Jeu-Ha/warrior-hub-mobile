@@ -116,6 +116,26 @@ const server=http.createServer((req,res)=>{
     assert.equal(quick.count,1);assert.equal(quick.points,81,'all fast C samples survive and raw duplicates are removed');assert(quick.pressure[1]-quick.pressure[0]>.7);assert.equal(quick.style,'fountain');
     // The lasso selects handwriting and a finger drags that same selection.
     await page.locator('[data-tool=lasso]').click();
+    if(!process.env.NOTES_WEBKIT){
+      const cdp=await context.newCDPSession(page),r=await page.locator(canvas).first().boundingBox();
+      const send=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{
+        type,touchPoints:type==='touchEnd'?[]:[{id:4,x:r.x+x*r.width,y:r.y+y*r.height,radiusX:14,radiusY:14}]
+      });
+      const pen=(type,x,y)=>cdp.send('Input.dispatchMouseEvent',{
+        type,x:r.x+x*r.width,y:r.y+y*r.height,pointerType:'pen',button:'left',
+        buttons:type==='mouseReleased'?0:1,clickCount:1
+      });
+      await pen('mousePressed',.26,.16);
+      for(const [x,y] of [[.73,.16],[.73,.55],[.26,.55],[.26,.16]])await pen('mouseMoved',x,y);
+      await pen('mouseReleased',.26,.16);
+      const before=await snap();assert(before.selected>0,'trusted stylus loop selects real ink');
+      await send('touchStart',.50,.35);
+      await send('touchMove',.59,.40);
+      await send('touchEnd');
+      assert((await snap()).firstPoint.x>before.firstPoint.x,'second trusted finger gesture moves the ink');
+      await cdp.detach();
+      await page.locator('[data-tool=lasso]').click();
+    }
     const selected=await page.evaluate(()=>{
       const c=document.querySelector('#infinitePaper canvas'),r=c.getBoundingClientRect(),send=(type,id,x,y)=>c.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:r.left+x*r.width,clientY:r.top+y*r.height,buttons:type==='pointerup'?0:1,button:0}));
       send('pointerdown',702,.25,.15);for(const [x,y]of [[.75,.15],[.75,.6],[.25,.6],[.25,.15]])send('pointermove',702,x,y);send('pointerup',702,.25,.15);
