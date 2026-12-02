@@ -131,7 +131,10 @@ const server=http.createServer((req,res)=>{
       const before=await snap();assert(before.selected>0,'trusted stylus loop selects real ink');
       await send('touchStart',.50,.35);
       await send('touchMove',.59,.40);
+      await page.waitForFunction(()=>document.querySelector('.note-lasso-preview')?.style.getPropertyValue('--lasso-transform'));
+      assert.equal((await snap()).firstPoint.x,before.firstPoint.x,'drag moves the preview without rewriting stored points');
       await send('touchEnd');
+      assert.equal(await page.locator('.note-lasso-preview').count(),0);
       assert((await snap()).firstPoint.x>before.firstPoint.x,'second trusted finger gesture moves the ink');
       await cdp.detach();
       await page.locator('[data-tool=lasso]').click();

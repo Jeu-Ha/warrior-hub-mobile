@@ -169,3 +169,16 @@ body.notes-editor-mode #view-notes .notes-connection-bar:not(.error) {display:no
 body.subject-review-child #view-notes .note-dock {display:none}
 
 #view-notes .note-dock button:disabled {opacity:.48;background:#f2eff8;color:#665a7a;box-shadow:none}
+
+#view-notes .paper-segment canvas.note-lasso-preview {
+  transform:var(--lasso-transform,none)!important;
+  pointer-events:none;
+}
+#view-notes .note-dock button,
+#view-notes #exitNotesBtn {display:inline-flex;align-items:center;justify-content:center;gap:5px}
+#view-notes .note-dock svg,#view-notes #exitNotesBtn svg {
+  width:21px;height:21px;flex:none;fill:none;stroke:currentColor;
+  stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;
+}
+#view-notes .note-history svg,#view-notes #exitNotesBtn svg {width:24px;height:24px}
+#view-notes .note-extra-tools svg {width:17px;height:17px}
