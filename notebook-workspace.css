@@ -171,6 +171,7 @@ body.subject-review-child #view-notes .note-dock {display:none}
 #view-notes .note-dock button:disabled {opacity:.48;background:#f2eff8;color:#665a7a;box-shadow:none}
 
 #view-notes .paper-segment canvas.note-lasso-preview {
+  background:transparent;
   transform:var(--lasso-transform,none)!important;
   pointer-events:none;
 }

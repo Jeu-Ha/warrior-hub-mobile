@@ -133,6 +133,9 @@ const server=http.createServer((req,res)=>{
       await send('touchMove',.59,.40);
       await page.waitForFunction(()=>document.querySelector('.note-lasso-preview')?.style.getPropertyValue('--lasso-transform'));
       assert.equal((await snap()).firstPoint.x,before.firstPoint.x,'drag moves the preview without rewriting stored points');
+      const preview=page.locator('.note-lasso-preview');
+      assert.equal(await preview.evaluate(canvas=>getComputedStyle(canvas).backgroundColor),
+        'rgba(0, 0, 0, 0)','the drag layer leaves unselected ink and paper visible');
       await send('touchEnd');
       assert.equal(await page.locator('.note-lasso-preview').count(),0);
       assert((await snap()).firstPoint.x>before.firstPoint.x,'second trusted finger gesture moves the ink');
