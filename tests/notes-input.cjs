@@ -46,7 +46,7 @@ const server=http.createServer((req,res)=>{
     await fire(canvas,'pointermove','touch',21,280,300);
     assert((await snap()).zoom>1);assert.equal((await snap()).strokes,1);
     await fire(canvas,'pointerup','touch',20);await fire(canvas,'pointerup','touch',21);
-    await page.locator('#zoomResetBtn').click();
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').click();await page.locator('#zoomResetBtn').click();
     await page.evaluate(()=>window.__notesTest.save());
     assert.equal(await page.evaluate(async()=>(await window.__notesTest.pages()).filter(p=>p.notebookTitle==='Palm regression').reduce((n,p)=>n+(p.strokes?.length||0),0)),1);
     await page.waitForTimeout(750);await fire('[data-tool=hand]','click','touch',6);
@@ -71,7 +71,7 @@ const server=http.createServer((req,res)=>{
       fire('touchstart',[t(100,x,y-70),t(101,x+100,y-70)]);fire('touchmove',[t(100,x,y-70),t(101,x+180,y-70)]);const zoomed=document.querySelector('#zoomResetBtn').textContent;
       fire('touchend',[],[t(100,x,y-70),t(101,x+180,y-70)]);return {panned,zoomed};
     });assert(native.panned);assert.notEqual(native.zoomed,'100%');
-    await page.locator('#zoomResetBtn').click();
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').click();await page.locator('#zoomResetBtn').click();
     if(!process.env.NOTES_WEBKIT){
       // Trusted browser input exercises actual pointer capture, unlike dispatchEvent.
       const cdp=await context.newCDPSession(page),r=await page.locator('#drawingViewport').boundingBox();
@@ -86,11 +86,11 @@ const server=http.createServer((req,res)=>{
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       assert((await snap()).zoom<1);assert.equal((await snap()).strokes,2);await cdp.detach();
     }
-    await page.locator('#zoomResetBtn').tap();assert.equal((await snap()).zoom,1);
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').tap();await page.locator('#zoomResetBtn').tap();assert.equal((await snap()).zoom,1);
     // Zooming out leaves horizontal AND vertical room to move the paper.
-    await page.locator('#zoomOutBtn').click();
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').click();await page.locator('#zoomOutBtn').click();
     assert(await page.locator('#drawingViewport').evaluate(e=>e.scrollWidth>e.clientWidth&&e.scrollHeight>e.clientHeight));
-    await page.locator('#zoomResetBtn').click();
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').click();await page.locator('#zoomResetBtn').click();
     // A cloud save/restore requested mid-stroke must never finish or replace it.
     await fire(canvas,'pointerdown','pen',110);await fire(canvas,'pointermove','pen',110,140,350);
     const live=await page.evaluate(async()=>{
@@ -107,7 +107,7 @@ const server=http.createServer((req,res)=>{
     const quick=await page.evaluate(async()=>{
       const c=document.querySelector('#infinitePaper canvas'),r=c.getBoundingClientRect(),before=__notesTest.snapshot().strokes;
       const t=performance.now(),points=Array.from({length:81},(_,i)=>{const angle=(55+i*250/80)*Math.PI/180;return{x:r.left+r.width*.5+Math.cos(angle)*r.width*.16,y:r.top+r.height*.35+Math.sin(angle)*r.width*.16,p:.15+i/80*.75}});
-      const event=(type,i)=>{const p=points[i],e=new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'pen',pointerId:701,clientX:p.x,clientY:p.y,pressure:p.p,buttons:type==='pointerup'?0:1,button:0});Object.defineProperty(e,'timeStamp',{value:t+i+.01});return e};
+      const event=(type,i)=>{const p=points[i],e=new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'pen',pointerId:701,clientX:p.x,clientY:p.y,pressure:p.p,buttons:type==='pointerup'?0:1,button:0});Object.defineProperty(e,'timeStamp',{value:t+(i===4?3:i)+.01});return e};
       c.dispatchEvent(event('pointerdown',0));
       for(let i=1;i<81;i+=10){const end=Math.min(80,i+9),samples=points.slice(i,end+1).map((_,j)=>event('pointermove',i+j)),e=event('pointermove',end);Object.defineProperty(e,'getCoalescedEvents',{value:()=>samples});c.dispatchEvent(e);const raw=event('pointerrawupdate',end);Object.defineProperty(raw,'getCoalescedEvents',{value:()=>samples});c.dispatchEvent(raw)}
       c.dispatchEvent(event('pointerup',80));await __notesTest.save();const strokes=(await __notesTest.pages()).flatMap(p=>p.strokes||[]),last=strokes.at(-1);
@@ -122,8 +122,8 @@ const server=http.createServer((req,res)=>{
       const before=__notesTest.snapshot();send('pointerdown',703,.5,.35);send('pointermove',703,.55,.39);send('pointerup',703,.55,.39);return {before,after:__notesTest.snapshot()};
     });assert.equal(selected.before.tool,'lasso');assert(selected.before.selected>0,'lasso selects the C');assert(selected.after.firstPoint.x>selected.before.firstPoint.x,'finger moves selected ink');
     await page.evaluate(()=>__notesTest.save());
-    assert.equal(await page.locator('#moreNoteToolsBtn').count(),0);assert(await page.locator('#noteToolPopover').isHidden());
-    await page.locator('[data-tool=pen]').click();await page.locator('[data-tool=pen]').click();assert(await page.locator('#noteToolPopover').isVisible());await page.locator('[data-tool=lasso]').click();assert(await page.locator('#noteToolPopover').isHidden());await page.locator('[data-tool=pen]').click();
+    assert.equal(await page.locator('#moreNoteToolsBtn').count(),0);assert(await page.locator('#noteExtraTools').isHidden());await page.locator('#noteExtraToggle').click();assert(await page.locator('[data-tool=text]').isVisible());await page.locator('#noteExtraToggle').click();assert(await page.locator('#noteToolPopover').isHidden());
+    await page.locator('[data-tool=pen]').click({delay:470});assert(await page.locator('#noteToolPopover').isVisible());await page.locator('[data-tool=lasso]').click();assert(await page.locator('#noteToolPopover').isHidden());await page.locator('[data-tool=pen]').click();
     // A cloud refresh waiting for IndexedDB must discard its stale UI replacement.
     await page.waitForTimeout(1250);await page.evaluate(()=>__notesTest.holdEnsure());await page.waitForFunction(()=>typeof __releaseEnsure==='function');
     await fire(canvas,'pointerdown','pen',111);await page.evaluate(async()=>{__releaseEnsure();await __pendingEnsure});assert((await snap()).drawing);
@@ -143,7 +143,7 @@ const server=http.createServer((req,res)=>{
     await fire(canvas,'pointermove','pen',112,210,400);assert((await snap()).points>2);
     await fire(canvas,'pointerup','pen',112);await page.evaluate(()=>__notesTest.save());
     // The user's 66% -> 118% -> 87% zoom sequence must never clone paper or ink.
-    await page.locator('#zoomResetBtn').click();await page.evaluate(()=>__notesTest.zoom(1));await page.waitForTimeout(170);
+    if(await page.locator('#noteExtraTools').isHidden())await page.locator('#noteExtraToggle').click();await page.locator('#zoomResetBtn').click();await page.evaluate(()=>__notesTest.zoom(1));await page.waitForTimeout(170);
     const beforeZoom=await page.evaluate(async()=>({ink:JSON.stringify((await __notesTest.pages()).map(p=>[p.key,p.strokes])),bitmap:document.querySelector('#infinitePaper canvas').toDataURL(),pages:(await __notesTest.pages()).length}));
     for(const scale of [.66,1.18,.87,1]){await page.evaluate(scale=>__notesTest.zoom(scale),scale);await page.waitForTimeout(170)}
     const afterZoom=await page.evaluate(async()=>({ink:JSON.stringify((await __notesTest.pages()).map(p=>[p.key,p.strokes])),bitmap:document.querySelector('#infinitePaper canvas').toDataURL(),pages:(await __notesTest.pages()).length,keys:[...document.querySelectorAll('#infinitePaper canvas')].map(c=>c.dataset.pageKey)}));
