@@ -1,5 +1,5 @@
-const CACHE='warrior-mobile-v0.18.4';
-const SHELL=['./assignment-tools.js?v=0.18.4','./notebook-core.js?v=0.18.4','./notebook-workspace.css?v=0.18.4','./pdf-import.js?v=0.18.4','./vendor/pdf-engine.js?v=5.6.205','./vendor/pdf-worker.js?v=5.6.205','./course_rules.js?v=0.18.4','./','./index.html','./app.css?v=0.18.4','./notes.css?v=0.18.4','./life-forge-client.js?v=0.18.4','./app.js?v=0.18.4','./notes-pdf.js?v=0.18.4','./manifest.webmanifest?v=0.18.4','./icons/icon192.png','./icons/icon512.png'];
+const CACHE='warrior-mobile-v0.18.6';
+const SHELL=['./assignment-tools.js?v=0.18.6','./notebook-core.js?v=0.18.6','./notebook-workspace.css?v=0.18.6','./pdf-import.js?v=0.18.6','./vendor/pdf-engine.js?v=5.6.205','./vendor/pdf-worker.js?v=5.6.205','./course_rules.js?v=0.18.6','./','./index.html','./app.css?v=0.18.6','./notes.css?v=0.18.6','./life-forge-client.js?v=0.18.6','./app.js?v=0.18.6','./notes-pdf.js?v=0.18.6','./manifest.webmanifest?v=0.18.6','./icons/icon192.png','./icons/icon512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('warrior-mobile-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

@@ -183,3 +183,111 @@ body.subject-review-child #view-notes .note-dock {display:none}
 }
 #view-notes .note-history svg,#view-notes #exitNotesBtn svg {width:24px;height:24px}
 #view-notes .note-extra-tools svg {width:17px;height:17px}
+
+/* Dock controls and connection status stay together as the dock changes edges. */
+#view-notes .note-dock {
+  --note-dock-position:50%;
+  left:clamp(min(165px,50%),var(--note-dock-position),max(calc(100% - 165px),50%));
+  z-index:42;
+}
+#view-notes .note-dock[data-edge=top] {top:8px;bottom:auto}
+#view-notes .note-dock[data-edge=top] :is(.note-extra-tools,#noteToolPopover) {top:calc(100% + 8px);bottom:auto}
+#view-notes .note-dock:is([data-edge=left],[data-edge=right]) {
+  top:clamp(min(185px,50%),var(--note-dock-position),max(calc(100% - 185px),50%));
+  bottom:auto;transform:translateY(-50%);
+}
+#view-notes .note-dock[data-edge=left] {left:8px}
+#view-notes .note-dock[data-edge=right] {left:auto;right:8px}
+#view-notes .note-dock[data-edge=right] :is(.note-extra-tools,#noteToolPopover) {
+  left:auto;right:calc(100% + 8px);top:50%;bottom:auto;transform:translateY(-50%);
+}
+#view-notes .note-dock[data-edge=left] :is(.note-extra-tools,#noteToolPopover) {
+  left:calc(100% + 8px);top:50%;bottom:auto;transform:translateY(-50%);
+}
+#view-notes .note-dock:is([data-edge=left],[data-edge=right]) :is(.note-extra-tools,#noteToolPopover) {
+  width:min(312px,calc(100vw - 70px));
+}
+.note-dock:is([data-edge=left],[data-edge=right]) :is(.note-main-tools,.note-history) {flex-direction:column;align-items:center}
+#view-notes .note-dock:is([data-edge=left],[data-edge=right]) .note-history button {width:42px;height:34px;min-height:34px}
+#view-notes .note-dock .note-dock-grip {touch-action:none;cursor:grab}
+#view-notes .note-dock .draw-tool[data-tool=pen] {touch-action:none;-webkit-touch-callout:none}
+#view-notes .note-dock.note-dock-dragging {
+  top:var(--dock-drag-y);left:var(--dock-drag-x);right:auto;bottom:auto;transform:translate(-50%,-50%);
+}
+#view-notes .note-dock-dragging .note-dock-grip {cursor:grabbing}
+#view-notes .note-dock .note-extra-tools {
+  background:#faf8ffd9;border:1px solid #d9d3e3;border-radius:16px;padding:7px;
+}
+body.notes-editor-mode #view-notes .note-dock .notes-connection-bar:not([hidden]) {
+  position:static;display:flex;min-height:0;flex:1 0 100%;padding:7px 9px;gap:8px;
+  border-radius:10px;font-size:11px;pointer-events:auto;overflow-wrap:anywhere;
+}
+#view-notes .note-dock .notes-connection-bar button {min-height:32px;font-size:11px;padding:0 9px}
+#view-notes .note-dock #noteToolPopover .note-spectrum {
+  position:relative;width:100%;height:26px;border-radius:8px;
+  background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+  cursor:ew-resize;touch-action:none;
+}
+.note-spectrum::after {
+  content:"";position:absolute;left:var(--hue-position);top:0;bottom:0;
+  width:6px;transform:translateX(-50%);border:2px solid white;border-radius:5px;
+  box-shadow:0 0 0 1px #18243c;pointer-events:none;
+}
+#view-notes .note-dock #noteToolPopover .swatch-preview {outline:2px solid #472e84;outline-offset:2px}
+#view-notes .note-dock #noteToolPopover[data-settings-tool=eraser] .note-spectrum {display:none}
+@media(max-width:390px){
+  #view-notes .note-main-tools {gap:3px}
+  #view-notes .note-main-tools button {width:38px;min-width:38px}
+}
+
+/* The shadow is outside the clipped paper so it follows the torn silhouette. */
+#subjectReviewPanel,#subjectReviewTab {
+  background:transparent;clip-path:none;box-shadow:none;
+  filter:drop-shadow(-2px 2px 2px #63573a65) drop-shadow(-8px 9px 13px #39314a52);
+}
+#subjectReviewTab {isolation:isolate;color:#55472b}
+#subjectReviewTab::before {
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(105deg,#e8dbb7,#fff9e7 44%,#f4ecd5);
+  clip-path:polygon(24% 0,100% 0,100% 100%,13% 100%,24% 91%,5% 85%,18% 77%,0 70%,12% 61%,4% 54%,20% 46%,3% 38%,21% 27%,9% 21%,25% 12%,16% 5%);
+}
+#subjectReviewPanel {
+  --torn-paper:polygon(3% 0,22% .5%,43% .15%,61% .6%,82% .18%,100% .45%,100% 99.4%,81% 99.7%,62% 99.2%,43% 99.8%,21% 99.45%,3% 100%,1.2% 98%,2.4% 95%,0 92.7%,1.8% 89.4%,.9% 86.4%,2.8% 83.7%,.8% 80.2%,1.2% 77%,0 74%,2.2% 70.7%,1% 67.5%,2.7% 64%,.6% 61%,1.6% 58%,.4% 54.6%,2.2% 52%,1% 48.8%,2.7% 45%,.2% 41.7%,1.5% 38.3%,0 35.6%,2.4% 32.2%,.6% 29.1%,1.8% 25.8%,.3% 22.4%,2% 19%,.8% 15.6%,2.9% 12.4%,.9% 9.3%,2.4% 6.5%,.6% 3.2%);
+}
+#subjectReviewPanel iframe {
+  box-sizing:border-box;clip-path:var(--torn-paper);border-left:12px solid #e8dbb6;background:#fff9e9;
+}
+body.subject-review-child #view-notes :is(.apple-paper-viewport,.notebook-shell) {background:#fff9e9!important}
+body.subject-review-child #view-notes canvas {background:#fff9e9}
+#subjectReviewChildHeader {display:flex;align-items:flex-end;gap:5px}
+#reviewEraser {
+  display:grid;place-items:center;width:37px;height:37px;border:1px solid #d8c9a8;border-radius:50%;
+  background:#fffbed;color:#514868;box-shadow:0 2px 7px #54462c45;touch-action:manipulation;
+}
+#reviewEraser[aria-pressed=true] {background:#e4d9ff;border-color:#9882bd}
+#reviewEraser svg {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+
+#view-notes #noteExtraToggle.note-backup-attention {position:relative}
+#view-notes #noteExtraToggle.note-backup-attention::after {
+  content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;
+  background:#b76a34;border:1px solid white;border-radius:50%;pointer-events:none;
+}
+#view-notes #notesEditor:has(#subjectReviewPanel:not([hidden])) .note-dock[data-edge=right]:not(.note-dock-dragging) {
+  right:calc(min(390px,52%) + 8px);
+}
+@media(max-width:600px){
+  #view-notes #notesEditor:has(#subjectReviewPanel:not([hidden])) .note-dock[data-edge=right]:not(.note-dock-dragging) {right:calc(76% + 8px)}
+}
+
+@media(max-width:600px){
+  #view-notes #notesEditor:has(#subjectReviewPanel:not([hidden])) .note-dock[data-edge=right] :is(.note-extra-tools,#noteToolPopover) {
+    left:calc(100% + 8px);right:auto;width:min(268px,calc(76vw - 12px));
+  }
+}
+@media(max-height:500px){
+  #view-notes .note-dock:is([data-edge=left],[data-edge=right]) :is(.note-main-tools,.note-history) {gap:3px}
+  #view-notes .note-dock:is([data-edge=left],[data-edge=right]) :is(.note-main-tools,.note-history) button {
+    height:33px;min-height:33px;width:40px;
+  }
+}
+

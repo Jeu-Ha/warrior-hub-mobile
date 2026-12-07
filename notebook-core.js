@@ -13,7 +13,19 @@
   let changed=false;const out=[],inside=q=>(q.x-p.x)**2+(q.y-p.y)**2<=r*r;
   for(const st of strokes){
    if(highlighterOnly&&st.tool!=='highlighter'){out.push(st);continue}
-   const pts=st.points||[];let cached=strokeBoxes.get(st);if(!cached||cached.points!==pts||cached.length!==pts.length){cached={points:pts,length:pts.length,box:bounds([st])};strokeBoxes.set(st,cached)}const box=cached.box;if(box&&(p.x+r<box.x||p.x-r>box.x+box.w||p.y+r<box.y||p.y-r>box.y+box.h)){out.push(st);continue}const pieces=[];let run=[],hit=false;
+   const pts=st.points||[];let cached=strokeBoxes.get(st);if(!cached||cached.points!==pts||cached.length!==pts.length){cached={points:pts,length:pts.length,box:bounds([st])};strokeBoxes.set(st,cached)}const box=cached.box;if(box&&(p.x+r<box.x||p.x-r>box.x+box.w||p.y+r<box.y||p.y-r>box.y+box.h)){out.push(st);continue}if(mode==='stroke'){
+    const touched=pts.some((q,i)=>{
+     if(inside(q))return true;
+     if(!i)return false;
+     const a=pts[i-1],dx=q.x-a.x,dy=q.y-a.y,length=dx*dx+dy*dy;
+     if(!length)return false;
+     const t=((p.x-a.x)*dx+(p.y-a.y)*dy)/length;
+     return t>0&&t<1&&inside({x:a.x+dx*t,y:a.y+dy*t});
+    });
+    if(touched)changed=true;else out.push(st);
+    continue;
+   }
+   const pieces=[];let run=[],hit=false;
    const flush=()=>{if(run.length)pieces.push(run);run=[]};
    if(pts.length===1){if(inside(pts[0]))hit=true;else run.push(pts[0])}
    for(let i=1;i<pts.length;i++){
