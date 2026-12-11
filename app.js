@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.18.7';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.18.8';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -92,7 +92,7 @@ function toggleTodoMobile(id){const nowIso=new Date().toISOString();state={...st
 function addSubTodoMobile(parentId){const title=prompt('Subtask');if(String(title||'').trim())addTodo(title,'',parentId)}
 function toggleAssignmentDoneMobile(id){id=String(id||'');if(!id)return;const cur={...(state.manualAssignmentStatus||{})},nowIso=new Date().toISOString();if(cur[id]?.submitted)delete cur[id];else cur[id]={submitted:true,updatedAt:nowIso};state={...state,manualAssignmentStatus:cur};markClock('manualAssignmentStatus');saveLocalCloud();schedulePush(250);renderView()}
 
-function setView(name){if(currentView==='notes'&&name!=='notes')finishNoteInteraction();if(name==='notes'&&currentView!=='notes'){notesScreen='library';if(notesBootReady)connectNotes().catch(()=>{})}if(name!=='notes')stopNotebookMomentum();currentView=name;document.body.classList.toggle('notes-workspace-mode',name==='notes');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('.view').forEach(x=>x.classList.toggle('active',x.id===`view-${name}`));renderView()}
+function setView(name){if(currentView==='notes'&&name!=='notes')finishNoteInteraction().catch(e=>noteStatus(String(e.message||e),'error'));if(name==='notes'&&currentView!=='notes'){notesScreen='library';if(notesBootReady)connectNotes().catch(()=>{})}if(name!=='notes')stopNotebookMomentum();currentView=name;document.body.classList.toggle('notes-workspace-mode',name==='notes');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('.view').forEach(x=>x.classList.toggle('active',x.id===`view-${name}`));renderView()}
 function renderView(){if(currentView==='today')renderToday();else if(currentView==='assignments')renderAssignments();else if(currentView==='todos')renderTodos();else if(currentView==='calendar')renderCalendar();else if(currentView==='schedule')renderSchedule();else if(currentView==='news')renderNews();else if(currentView==='mail')renderMail();else if(currentView==='study')renderRemoteStudy();else if(currentView==='notes')renderNotes().catch(e=>noteStatus(String(e.message||e),'error'));else if(currentView==='setup')renderSetup()}
 function renderAll(){state=globalThis.WarriorCourseRules?.apply(state)||state;const d=new Date();$('#todayLabel').textContent=`${new Intl.DateTimeFormat(undefined,{weekday:'long',month:'short',day:'numeric'}).format(d).toUpperCase()} · v${APP_VERSION}`;renderView();renderStatus()}
 function renderStatus(msg){const b=$('#statusBanner');if(msg){b.textContent=msg.text;b.className=`status-banner ${msg.kind||''}`;return}if(!cfg.clientId){b.textContent='Setup required · add Microsoft client ID';b.className='status-banner'}else if(!cloud){b.textContent='Ready to sign in and sync OneDrive';b.className='status-banner'}else{b.textContent=`OneDrive cache · ${cloud.warriorState?.assignments?.length||0} assignments · ${meta.lastSyncAt?fmtDate(meta.lastSyncAt,{hour:'numeric',minute:'2-digit'}):'not synced'}`;b.className='status-banner ok'}}
@@ -190,7 +190,21 @@ function flushEraserPaint(){
   const page=eraserPaintPage;eraserPaintPage=null;
   if(page&&page===activePage)drawPageToCanvas(page,activeCanvas());
 }
-async function checkpointPage(page){if(!page||!pageHasContent(page))return;const id=`${page.key}::r${page.rev}::${Date.now()}`;await notePut('revisions',{id,pageKey:page.key,at:Date.now(),page:structuredClone(page)});const all=(await noteAllIndex('revisions','pageKey',page.key)).sort((a,b)=>b.at-a.at);for(const old of all.slice(30))await noteDelete('revisions',old.id)}
+async function checkpointPage(page){
+  if(!page||!pageHasContent(page))return;
+  const at=Date.now(),id=`${page.key}::r${page.rev}::${at}`,db=await noteDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('revisions','readwrite'),store=tx.objectStore('revisions');
+    store.put({id,pageKey:page.key,at,page});
+    const keys=store.index('pageKey').getAllKeys(page.key);
+    keys.onsuccess=()=>{
+      const newestFirst=(a,b)=>Number(b.slice(b.lastIndexOf('::')+2))-Number(a.slice(a.lastIndexOf('::')+2));
+      for(const old of keys.result.sort(newestFirst).slice(30))store.delete(old);
+    };
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(tx.error||new Error('Local checkpoint transaction aborted'));
+  });
+}
 async function saveActiveDrawing({checkpoint=false,cloud=true}={}){
   if(!activePage||!activePageChanged)return false;
   activePage.rev=(Number(activePage.rev)||0)+1;activePage.dirty=true;activePage.updatedAt=new Date().toISOString();const snapshot=structuredClone(activePage);drawPages[activePageIndex]=structuredClone(snapshot);activePageChanged=false;
@@ -289,7 +303,7 @@ async function updateNotebookPages(change){await finishNoteInteraction();const g
 async function trashNotebook(restore=false){await updateNotebookPages(p=>{p.notebookDeletedAt=restore?null:new Date().toISOString();if(restore)p.notebookRestoredAt=new Date().toISOString()});$('#noteActionsDialog').hidden=true;if(notesScreen==='editor')await showNotebookFiles();else await renderNotebookLibrary()}
 function bindNotebookFileMenu(){const grid=$('#notebookGrid');let hold=null,start=null,suppressKey='';const cancel=()=>{clearTimeout(hold);hold=null;if(start?.button)start.button.classList.remove('holding');start=null};grid.addEventListener('pointerdown',e=>{if(e.button!==0)return;const button=e.target.closest('[data-notebook-key]');if(!button)return;suppressKey='';cancel();start={x:e.clientX,y:e.clientY,button};button.classList.add('holding');hold=setTimeout(()=>{suppressKey=button.dataset.notebookKey;cancel();showNotebookActions(suppressKey).catch(e=>noteStatus(String(e),'error'))},550)});grid.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)cancel()});for(const type of ['pointerup','pointercancel','lostpointercapture'])grid.addEventListener(type,cancel);grid.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-notebook-key]');if(b){e.preventDefault();cancel();showNotebookActions(b.dataset.notebookKey).catch(e=>noteStatus(String(e),'error'))}});grid.addEventListener('click',e=>{const options=e.target.closest('[data-notebook-options]'),b=e.target.closest('[data-notebook-key]');if(options){showNotebookActions(options.dataset.notebookOptions).catch(e=>noteStatus(String(e),'error'));return}if(!b)return;if(suppressKey===b.dataset.notebookKey){suppressKey='';e.preventDefault();return}suppressKey='';if(showNotebookTrash)showNotebookActions(b.dataset.notebookKey).catch(e=>noteStatus(String(e),'error'));else openNotebookFile(b.dataset.notebookKey).catch(e=>noteStatus(String(e),'error'))});$('#toggleNotebookTrashBtn').addEventListener('click',()=>{showNotebookTrash=!showNotebookTrash;$('#toggleNotebookTrashBtn').textContent=showNotebookTrash?'Notebooks':'Trash';$('#toggleNotebookTrashBtn').setAttribute('aria-pressed',String(showNotebookTrash));renderNotebookLibrary().catch(()=>{})})}
 async function refreshNoteSafety(){const pages=await noteAll('pages'),assets=await noteAll('assets'),pendingKeys=new Set(pages.filter(notePageNeedsBackup).map(p=>p.key));if(activePageChanged&&activePage)pendingKeys.add(activePage.key);const pending=pendingKeys.size+assets.filter(noteAssetNeedsBackup).length,written=pages.filter(notePageHasBackupContent);let text=pending?`Saved on this device · ${pending} backup item${pending===1?'':'s'} pending`:(written.length?'Saved on this device + backed up to OneDrive':'No notebook changes to back up');if(activePageChanged)text='Saving your latest changes…';noteStatus(text,pending?'dirty':'');$('#librarySafetyStatus').textContent=text;return pending}
-function journalDrawing(page){try{const drafts=loadJson(NOTE_JOURNAL_KEY,{});drafts[page.key]=structuredClone(page);saveJson(NOTE_JOURNAL_KEY,drafts)}catch(e){log('note-journal-error',{error:String(e)})}}
+function journalDrawing(page){try{const drafts=loadJson(NOTE_JOURNAL_KEY,{});drafts[page.key]=page;saveJson(NOTE_JOURNAL_KEY,drafts)}catch(e){log('note-journal-error',{error:String(e)})}}
 function clearDrawingJournal(page){try{const drafts=loadJson(NOTE_JOURNAL_KEY,{});if(drafts[page.key]&&Number(drafts[page.key].rev)<=Number(page.rev)){delete drafts[page.key];saveJson(NOTE_JOURNAL_KEY,drafts)}}catch(_){} }
 async function mirrorNoteToDisk(page){if(!navigator.storage?.getDirectory)return;try{const root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle('warrior-notes-recovery',{create:true}),file=await dir.getFileHandle(`${b64Text(page.key)}.json`,{create:true}),writer=await file.createWritable();await writer.write(JSON.stringify(page));await writer.close()}catch(e){log('note-disk-mirror-error',{error:String(e)})}}
 async function recoverLocalDrawing(){
@@ -298,7 +312,7 @@ async function recoverLocalDrawing(){
   const live=loadJson(LIVE_INK_KEY,null);if(live?.pageKey&&live.stroke?.id){const p=await noteGet('pages',live.pageKey);if(p&&!p.notebookDeletedAt){const at=(p.strokes||[]).findIndex(st=>st.id===live.stroke.id);if(at<0||(p.strokes[at].points||[]).length<(live.stroke.points||[]).length){if(at<0)p.strokes.push(live.stroke);else p.strokes[at]=live.stroke;p.rev=(Number(p.rev)||0)+1;p.dirty=true;p.updatedAt=new Date().toISOString();await notePut('pages',p)}}localStorage.removeItem(LIVE_INK_KEY)}
 
 }
-async function finishNoteInteraction(){finishLasso(false);clearTimeout(noteInkSaveTimer);endNoteZoomPreview();if(drawing){drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[]}if(activePageChanged)await saveActiveDrawing({checkpoint:true});await noteSaveQueue}
+async function finishNoteInteraction(){recoverNoteInput();clearTimeout(noteInkSaveTimer);if(activePageChanged)await saveActiveDrawing({checkpoint:true});await noteSaveQueue}
 function applyNotebookWidth(){
   const vp=$('#drawingViewport'),paper=$('#infinitePaper');if(!vp||!paper||!vp.clientWidth)return;
   let stage=$('#noteCameraSpace');if(!stage){stage=document.createElement('div');stage.id='noteCameraSpace';paper.before(stage);stage.append(paper)}
@@ -340,8 +354,8 @@ function paintNoteZoomPreview(){
 function endNoteZoomPreview(){
   $('#drawingViewport').classList.remove('note-zoom-preview');
   if(!noteZoomPreview){document.getElementById('noteZoomPreview')?.remove();return;}
-  repaintNoteAfterZoom();
   noteZoomPreview.canvas.remove();noteZoomPreview=null;
+  repaintNoteAfterZoom();
 }
 function setNotebookZoom(value,anchor){
   if(drawing)return;noteZoomGestureUntil=Date.now()+300;
@@ -588,6 +602,8 @@ function bindNotePalmProtection(){
   const stop=e=>{if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()};
   document.addEventListener('pointerdown',e=>{
     if(!protectedNoteEditor())return;
+    // A fresh down event can reuse an ID whose up event was lost during an interruption.
+    if(e.pointerId===inkPointerId)recoverNoteInput();
     if(e.pointerType==='touch'&&!penIsActive()){blockedNoteTouches.delete(e.pointerId);rejectedClicks.delete(e.target)}
     if(e.pointerType==='touch'&&!e.target.closest('#drawingViewport')&&(drawing||activePenPointers.size)&&Date.now()-lastNoteInputAt>250)recoverNoteInput();
     if(e.pointerType==='pen'){
@@ -620,11 +636,36 @@ function bindNotePalmProtection(){
     // Older browsers expose touch-generated clicks as MouseEvents.
     if(blockNoteTouch(e)||(protectedNoteEditor()&&!!e.target?.closest?.('#drawingViewport')&&((rejectedClicks.get(e.target)||0)>performance.now()||e.sourceCapabilities?.firesTouchEvents&&penIsActive())))stop(e);
   },{capture:true,passive:false});
-  const reset=()=>{recoverNoteInput();endNoteZoomPreview();activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();notePinch=null;noteGestureLocked=false};
-  window.addEventListener('blur',reset);window.addEventListener('pagehide',reset);setInterval(()=>{if(protectedNoteEditor()&&(drawing||penIsActive()||noteGestureLocked||noteTouchPoints.size)&&Date.now()-lastNoteInputAt>8000)reset()},1500);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
+  window.addEventListener('blur',recoverNoteInput);
+  window.addEventListener('pagehide',recoverNoteInput);
+  window.addEventListener('pageshow',e=>{if(e.persisted)recoverNoteInput()});
+  setInterval(()=>{
+    if(!protectedNoteEditor()||Date.now()-lastNoteInputAt<=4000)return;
+    if(drawing||activePenPointers.size||noteNativeTouchActive||noteGestureLocked||noteTouchPoints.size)recoverNoteInput();
+  },1000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)recoverNoteInput()});
 }
-function recoverNoteInput(){flushEraserPaint();finishLasso(false);flushInkPaint(true);clearTimeout(inkJournalTimer);inkJournalTimer=null;const captured=inkPointerId;for(const c of $$('#infinitePaper canvas')){try{if(captured!==null&&c.hasPointerCapture?.(captured))c.releasePointerCapture(captured)}catch(_){}}markerLiveBase=null;if(drawing){journalLiveInk();drawing=false;inkPointerId=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];scheduleInkSave()}activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();noteTouchPoints.clear();noteNativeTouchActive=false;notePinch=null;noteGestureLocked=false;stopNotebookMomentum();endNoteZoomPreview()}
+function recoverNoteInput(){
+  const captured=inkPointerId,hadStroke=drawing;
+  const panning=noteNativeTouchActive?[]:[...noteTouchPoints.keys()];
+  drawing=false;inkPointerId=null;
+  if(hadStroke||captured!==null)noteInputEpoch++;
+  activePenPointers.clear();blockedNoteTouches.clear();rejectedNativeTouches.clear();
+  noteTouchPoints.clear();noteNativeTouchActive=false;notePinch=null;noteGestureLocked=false;
+  clearTimeout(inkJournalTimer);inkJournalTimer=null;
+  stopNotebookMomentum();
+  try{
+    if(hadStroke)journalLiveInk();
+    flushEraserPaint();finishLasso(false);flushInkPaint(true);endNoteZoomPreview();
+  }catch(e){log('note-input-recovery-error',{error:String(e)})}
+  finally{
+    markerLiveBase=null;liveStroke=null;itemGesture=null;strokeMove=null;lassoPath=[];
+    const release=(target,id)=>{try{if(target?.hasPointerCapture?.(id))target.releasePointerCapture(id)}catch(_){}};
+    if(captured!==null)release(activeCanvas(),captured);
+    const vp=$('#drawingViewport');for(const id of panning)release(vp,id);
+    if(hadStroke)scheduleInkSave();
+  }
+}
 function cancelInkForPinch(){if(drawing&&inkPointerId!==null){finishLasso(false);localStorage.removeItem(LIVE_INK_KEY);if(inkBefore)applyUndoState(inkBefore);if(inkUndoPushed&&undoStack.length)undoStack.pop();activePageChanged=inkBeforeChanged;clearDrawingJournal({...activePage,rev:(Number(activePage.rev)||0)+1});drawing=false;liveStroke=null;inkPointerId=null;itemGesture=null;strokeMove=null;lassoPath=[];const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}}
 function stopNotebookMomentum(){if(noteMomentumFrame)cancelAnimationFrame(noteMomentumFrame);noteMomentumFrame=0}
 function startNotebookMomentum(vx,vy){stopNotebookMomentum();const vp=$('#drawingViewport');vx=Math.max(-3,Math.min(3,vx));vy=Math.max(-3,Math.min(3,vy));let last=performance.now();const step=now=>{const dt=Math.min(32,Math.max(1,now-last));last=now;const x=vp.scrollLeft,y=vp.scrollTop;vp.scrollLeft+=vx*dt;vp.scrollTop+=vy*dt;const decay=Math.exp(-dt/220);vx*=decay;vy*=decay;if(vp.scrollLeft===x)vx=0;if(vp.scrollTop===y)vy=0;if(Math.hypot(vx,vy)>.025&&currentView==='notes'&&notesScreen==='editor')noteMomentumFrame=requestAnimationFrame(step);else noteMomentumFrame=0};noteMomentumFrame=requestAnimationFrame(step)}
@@ -645,7 +686,7 @@ function bindNotebookGestures(){
     }
   };
   const move=(id,x,y,e)=>{
-    lastNoteInputAt=Date.now();const last=noteTouchPoints.get(id);if(!last)return;stopDefault(e);
+    const last=noteTouchPoints.get(id);if(!last)return;lastNoteInputAt=Date.now();stopDefault(e);
     const t=performance.now(),dt=Math.max(8,t-last.t),dx=last.x-x,dy=last.y-y;
     noteTouchPoints.set(id,{...last,x,y,t,vx:dx/dt,vy:dy/dt});
     if(noteTouchPoints.size>=2&&notePinch){
@@ -685,12 +726,16 @@ function bindNotebookGestures(){
       notePinch={distance:Math.hypot(a.x-b.x,a.y-b.y),zoom:notebookZoom,x:cx,y:cy};
     }else for(const t of changed)move(t.identifier,t.clientX,t.clientY,e);
   },{passive:false});
-  for(const type of ['touchend','touchcancel'])vp.addEventListener(type,e=>{
-    stopDefault(e);for(const t of e.changedTouches){if(noteNativeTouchActive)end(t.identifier,type==='touchcancel');rejectedNativeTouches.delete(t.identifier)}
+  for(const type of ['touchend','touchcancel'])document.addEventListener(type,e=>{
+    const onPaper=vp.contains(e.target);
+    for(const t of e.changedTouches){
+      if(noteNativeTouchActive&&noteTouchPoints.has(t.identifier))end(t.identifier,type==='touchcancel');
+      rejectedNativeTouches.delete(t.identifier);
+    }
     if(![...e.touches].some(t=>t.touchType!=='stylus'))noteNativeTouchActive=false;
-  },{passive:false});
+    if(onPaper)stopDefault(e);
+  },{capture:true,passive:false});
   vp.addEventListener('pointerdown',e=>{
-    if(!drawing&&!e.buttons&&inkPointerId!==null)recoverNoteInput();
     if(e.pointerType==='pen'){stopNotebookMomentum();return}
     if(e.pointerType==='touch'&&(noteNativeTouchActive||penIsActive()))return;
     const canvas=e.target.closest('canvas[data-page-key]'),onPaper=!!canvas;
@@ -1049,7 +1094,9 @@ function bindCanvas(c){
     if(e.pointerType==='pen')lastPenInputAt=performance.now();
     if(inkTool==='lasso')finishLasso(e.type==='pointerup');
     if(liveStroke?.tool==='highlighter')drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select'){const changed=itemGesture?.changed;itemGesture=null;if(changed)drawPageToCanvas(activePage,c)}liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(type,e=>end(e).catch(err=>noteStatus(String(err.message||err),'error')),{passive:false});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(type,e=>end(e).catch(err=>{
+    recoverNoteInput();noteStatus(String(err.message||err),'error');
+  }),{passive:false});
   c.addEventListener('dblclick',e=>{if(drawTool!=='select')return;if(activePage?.key!==c.dataset.pageKey&&!setActivePageByKey(c.dataset.pageKey))return;const it=notebookItemAt(canvasPoint(e,c));if(it){selectedItemId=it.id;updateItemTools();if(it.kind==='text'){const text=prompt('Edit text',it.text||it.name);if(text!==null){pushUndo();Object.assign(findActiveItem(it.id),{text,name:text});activePageChanged=true;drawPageToCanvas(activePage,c);saveActiveDrawing().catch(()=>{})}}else openSelectedItem().catch(()=>{})}})
 }
 function bindDrawing(){if(loadJson('warriorPendingPDF',null)){renderPDFTransfer('PDF waiting for PC confirmation');setTimeout(()=>checkPDFDelivery().catch(()=>{}),2000)}if(globalThis.WarriorNotesDesktop?.pdfInbox){const inbox=document.createElement('button');inbox.type='button';inbox.textContent='Receive PDFs on this PC';inbox.onclick=async()=>{inbox.disabled=true;try{const status=await WarriorNotesDesktop.pdfInbox();renderPDFTransfer(status?.ok?'PDF inbox checked · '+(status.pending||0)+' queued · Downloads':status?.error||'Could not reach the PDF receiver')}catch(e){renderPDFTransfer(String(e.message||e))}finally{inbox.disabled=false}};$('#libraryRestoreBtn').after(inbox)}const vp=$('#drawingViewport');vp?.addEventListener('scroll',()=>maybeGrowInfinitePaper().catch(()=>{}),{passive:true});renderInfiniteNotebook()}
@@ -1257,8 +1304,19 @@ async function fetchRemoteLive({quiet=true}={}){if(remoteFetchBusy)return remote
 async function ensureRemoteCommandFolder(){if(remoteCommandFolderReady)return;const target=remoteFolderPath(REMOTE_COMMAND_DIR),parent=`/me/drive/root:/${graphPath(rootFolderParts())}:/children`;let r=await graph(target);if(r.ok){remoteCommandFolderReady=true;return}if(r.status!==404)throw new Error(`Remote command folder check failed (${r.status})`);r=await graph(parent,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:REMOTE_COMMAND_DIR,folder:{},'@microsoft.graph.conflictBehavior':'fail'})});if(!r.ok&&r.status!==409)throw new Error(`Could not create remote command folder (${r.status})`);remoteCommandFolderReady=true}
 async function sendRemoteCommand(action,payload={}){if(remoteCommandBusy&&/^study\./.test(action))return false;const token=await accessToken();if(!token){setView('setup');renderStatus({kind:'error',text:'Sign in with Microsoft to control the desktop'});return false}if(/^study\./.test(action))remoteCommandBusy=true;try{await ensureRemoteCommandFolder();const seq=`${Date.now()}-${Math.random().toString(36).slice(2,9)}`,name=`cmd-${String(Date.now()).padStart(13,'0')}-${seq.slice(-7)}.json`;const cmd={schema:1,type:'warrior-mobile-command',seq,at:Date.now(),deviceId:meta.deviceId,action,payload};const path=`/me/drive/root:/${graphPath([...rootFolderParts(),REMOTE_COMMAND_DIR,name])}:/content`;const r=await graph(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(cmd)});if(!r.ok)throw new Error(`Remote command failed (${r.status})`);setTimeout(()=>fetchRemoteLive().catch(()=>{}),180);return seq}catch(e){remoteLastError=String(e.message||e);renderRemoteStudy();return false}finally{remoteCommandBusy=false}}
 function spotifyUiTime(sec){const s=Math.max(0,Math.floor(Number(sec)||0)),m=Math.floor(s/60);return `${m}:${String(s%60).padStart(2,'0')}`}
-function renderRemoteStudy(){const online=remoteIsFresh(),linked=!!remoteLive,s=remoteDisplayStudy(),p=remoteDisplaySpotify(),phase=s.phase==='break'?'BREAK':'FOCUS',remaining=remoteRemaining();const status=$('#remoteDesktopStatus');if(status){status.textContent=online?'Desktop connected':linked?'Desktop syncing…':(remoteLastError||'Waiting for desktop…');status.className=`remote-status ${linked?'online':'offline'}`}const phaseEl=$('#remotePhase');if(phaseEl)phaseEl.textContent=phase;const timeEl=$('#remoteTimerText');if(timeEl)timeEl.textContent=linked?remoteTime(remaining):'--:--';const cycle=$('#remoteCycle');if(cycle)cycle.textContent=linked?`Cycle ${Math.max(0,Number(s.cycles)||0)+1} · ${s.autoAdvance===false?'manual next':'auto advance'}`:'Open Warrior Hub on your PC and keep OneDrive connected.';const toggle=$('#remoteTimerToggle');if(toggle){toggle.textContent=s.running?'Pause':'Start';toggle.disabled=!linked}const skip=$('#remoteTimerSkip'),reset=$('#remoteTimerReset');if(skip)skip.disabled=!linked;if(reset)reset.disabled=!linked;const playerCard=$('.remote-player-card');if(playerCard)playerCard.classList.toggle('optimistic',!!remoteSpotifyOptimistic);const art=$('#remoteSpotifyArt');if(art)art.innerHTML=p.artwork?`<img src="${esc(p.artwork)}" alt="">`:'♫';const title=$('#remoteSpotifyTitle');if(title)title.textContent=p.title||'Spotify on desktop';const artist=$('#remoteSpotifyArtist');if(artist)artist.textContent=p.artist||(linked?'Waiting for track metadata…':'Desktop offline');const dur=Math.max(0,Number(p.duration)||0),pos=remotePosition(),pct=dur?Math.max(0,Math.min(100,pos/dur*100)):0,fill=$('#remoteSpotifyProgressFill');if(fill)fill.style.width=`${pct}%`;const t=$('#remoteSpotifyTime');if(t)t.textContent=dur?`${spotifyUiTime(pos)} · −${spotifyUiTime(Math.max(0,dur-pos))}`:'';const play=$('#remoteSpotifyToggle');if(play){play.textContent=p.playing?'Ⅱ':'▶';play.disabled=false}const prev=$('#remoteSpotifyPrev'),next=$('#remoteSpotifyNext'),shuffle=$('#remoteSpotifyShuffle');if(prev)prev.disabled=false;if(next)next.disabled=false;if(shuffle){shuffle.disabled=false;shuffle.classList.toggle('active',!!p.shuffleOn);shuffle.textContent=p.shuffleOn?'Shuffle On':'Shuffle'}document.body.classList.toggle('remote-break',linked&&s.phase==='break')}
-function startRemotePolling(){clearInterval(remotePollTimer);remotePollTimer=setInterval(()=>{if(document.visibilityState==='visible')fetchRemoteLive().catch(()=>{})},REMOTE_POLL_MS);fetchRemoteLive().catch(()=>{})}
+function renderRemoteStudy(){const online=remoteIsFresh(),linked=!!remoteLive,s=remoteDisplayStudy(),p=remoteDisplaySpotify(),phase=s.phase==='break'?'BREAK':'FOCUS',remaining=remoteRemaining();const status=$('#remoteDesktopStatus');if(status){status.textContent=online?'Desktop connected':linked?'Desktop syncing…':(remoteLastError||'Waiting for desktop…');status.className=`remote-status ${linked?'online':'offline'}`}const phaseEl=$('#remotePhase');if(phaseEl)phaseEl.textContent=phase;const timeEl=$('#remoteTimerText');if(timeEl)timeEl.textContent=linked?remoteTime(remaining):'--:--';const cycle=$('#remoteCycle');if(cycle)cycle.textContent=linked?`Cycle ${Math.max(0,Number(s.cycles)||0)+1} · ${s.autoAdvance===false?'manual next':'auto advance'}`:'Open Warrior Hub on your PC and keep OneDrive connected.';const toggle=$('#remoteTimerToggle');if(toggle){toggle.textContent=s.running?'Pause':'Start';toggle.disabled=!linked}const skip=$('#remoteTimerSkip'),reset=$('#remoteTimerReset');if(skip)skip.disabled=!linked;if(reset)reset.disabled=!linked;const playerCard=$('.remote-player-card');if(playerCard)playerCard.classList.toggle('optimistic',!!remoteSpotifyOptimistic);const art=$('#remoteSpotifyArt'),artwork=p.artwork||'';if(art&&art.dataset.artwork!==artwork){art.dataset.artwork=artwork;art.innerHTML=artwork?`<img src="${esc(artwork)}" alt="">`:'♫'}const title=$('#remoteSpotifyTitle');if(title)title.textContent=p.title||'Spotify on desktop';const artist=$('#remoteSpotifyArtist');if(artist)artist.textContent=p.artist||(linked?'Waiting for track metadata…':'Desktop offline');const dur=Math.max(0,Number(p.duration)||0),pos=remotePosition(),pct=dur?Math.max(0,Math.min(100,pos/dur*100)):0,fill=$('#remoteSpotifyProgressFill');if(fill)fill.style.width=`${pct}%`;const t=$('#remoteSpotifyTime');if(t)t.textContent=dur?`${spotifyUiTime(pos)} · −${spotifyUiTime(Math.max(0,dur-pos))}`:'';const play=$('#remoteSpotifyToggle');if(play){play.textContent=p.playing?'Ⅱ':'▶';play.disabled=false}const prev=$('#remoteSpotifyPrev'),next=$('#remoteSpotifyNext'),shuffle=$('#remoteSpotifyShuffle');if(prev)prev.disabled=false;if(next)next.disabled=false;if(shuffle){shuffle.disabled=false;shuffle.classList.toggle('active',!!p.shuffleOn);shuffle.textContent=p.shuffleOn?'Shuffle On':'Shuffle'}document.body.classList.toggle('remote-break',linked&&s.phase==='break')}
+function startRemotePolling(){
+  clearInterval(remotePollTimer);
+  let lastPoll=0;
+  const poll=()=>{
+    if(document.hidden)return;
+    const now=Date.now();
+    if(currentView!=='study'&&(currentView!=='today'||now-lastPoll<3000))return;
+    lastPoll=now;fetchRemoteLive().catch(()=>{});
+  };
+  remotePollTimer=setInterval(poll,REMOTE_POLL_MS);
+  poll();
+}
 function vapidKeyBytes(s){let b=String(s).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';const raw=atob(b),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
 async function pushSubscription(){if(!('serviceWorker'in navigator)||!('PushManager'in window))return null;const reg=await navigator.serviceWorker.ready;return reg.pushManager.getSubscription()}
 async function savePushSubscription(sub){if(!sub)return false;const token=await accessToken();if(!token)throw new Error('Sign in with Microsoft first');const body={schema:1,type:'warrior-mobile-push',appVersion:APP_VERSION,deviceId:meta.deviceId,at:Date.now(),subscription:sub.toJSON()};const r=await graph(remoteFilePath(REMOTE_PUSH_FILE),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error(`Phone alert registration failed (${r.status})`);return true}

@@ -174,6 +174,37 @@ const server=http.createServer((req,res)=>{
     for(const scale of [.66,1.18,.87,1]){await page.evaluate(scale=>__notesTest.zoom(scale),scale);await page.waitForTimeout(170)}
     const afterZoom=await page.evaluate(async()=>({ink:JSON.stringify((await __notesTest.pages()).map(p=>[p.key,p.strokes])),bitmap:document.querySelector('#infinitePaper canvas').toDataURL(),pages:(await __notesTest.pages()).length,keys:[...document.querySelectorAll('#infinitePaper canvas')].map(c=>c.dataset.pageKey)}));
     assert.equal(afterZoom.ink,beforeZoom.ink);assert.equal(afterZoom.bitmap,beforeZoom.bitmap);assert.equal(afterZoom.pages,beforeZoom.pages);assert.equal(new Set(afterZoom.keys).size,afterZoom.keys.length);
+    // A native gesture can end outside the scroll viewport after its target changes.
+    await page.locator('[data-tool=pen]').click();
+    await page.evaluate(()=>{
+      const touch={identifier:145,clientX:100,clientY:240,touchType:'direct'};
+      const send=(target,type,touches)=>{
+        const event=new Event(type,{bubbles:true,cancelable:true});
+        Object.defineProperties(event,{touches:{value:touches},changedTouches:{value:[touch]}});
+        target.dispatchEvent(event);
+      };
+      send(document.querySelector('#drawingViewport'),'touchstart',[touch]);
+      assertNativeContact();
+      send(document.body,'touchcancel',[]);
+      function assertNativeContact(){if(__notesTest.snapshot().touches!==1)throw new Error('Native contact was not tracked');}
+    });
+    assert.equal((await snap()).touches,0);
+    await fire(canvas,'pointerdown','touch',146);assert.equal((await snap()).touches,1);
+    await fire(canvas,'pointerup','touch',146);
+    // A lost up event can be followed immediately by another down with the same ID.
+    const savedBefore=(await snap()).strokes;
+    await fire(canvas,'pointerdown','pen',147,90,300);
+    await fire(canvas,'pointermove','pen',147,120,325);
+    await fire(canvas,'pointerdown','pen',147,150,350);
+    assert.equal((await snap()).strokes,savedBefore+2);
+    await fire(canvas,'pointermove','pen',147,180,375);
+    await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+    assert.equal((await snap()).drawing,false);
+    await fire(canvas,'pointerdown','pen',147,195,390);
+    await fire(canvas,'pointermove','pen',147,214,408);
+    await fire(canvas,'pointerup','pen',147,225,414);
+    await page.evaluate(()=>__notesTest.save());
+    assert.equal(await page.evaluate(async()=>(await __notesTest.pages()).filter(p=>p.notebookTitle==='Palm regression').reduce((n,p)=>n+p.strokes.length,0)),savedBefore+3);
     assert.equal(await page.evaluate(()=>window.getSelection().toString()),'');
     assert.deepEqual(errors,[]);
     await page.screenshot({path:path.join(root,'test-output/notes-input-verified.png'),fullPage:true});
