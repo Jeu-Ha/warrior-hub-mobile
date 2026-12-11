@@ -1,7 +1,7 @@
-const CACHE='warrior-mobile-v0.18.6';
-const SHELL=['./assignment-tools.js?v=0.18.6','./notebook-core.js?v=0.18.6','./notebook-workspace.css?v=0.18.6','./pdf-import.js?v=0.18.6','./vendor/pdf-engine.js?v=5.6.205','./vendor/pdf-worker.js?v=5.6.205','./course_rules.js?v=0.18.6','./','./index.html','./app.css?v=0.18.6','./notes.css?v=0.18.6','./life-forge-client.js?v=0.18.6','./app.js?v=0.18.6','./notes-pdf.js?v=0.18.6','./manifest.webmanifest?v=0.18.6','./icons/icon192.png','./icons/icon512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('warrior-mobile-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+const CACHE='warrior-mobile-v0.18.7';
+const SHELL=['./assignment-tools.js?v=0.18.7','./notebook-core.js?v=0.18.7','./notebook-workspace.css?v=0.18.7','./pdf-import.js?v=0.18.7','./vendor/pdf-engine.js?v=5.6.205','./vendor/pdf-worker.js?v=5.6.205','./course_rules.js?v=0.18.7','./','./index.html','./app.css?v=0.18.7','./notes.css?v=0.18.7','./life-forge-client.js?v=0.18.7','./app.js?v=0.18.7','./notes-pdf.js?v=0.18.7','./manifest.webmanifest?v=0.18.7','./icons/icon192.png','./icons/icon512.png'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('warrior-mobile-')&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.hostname.includes('microsoftonline.com')||u.hostname.includes('graph.microsoft.com'))return;

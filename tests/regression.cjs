@@ -40,7 +40,7 @@ assert(app.includes("REMOTE_LIVE_FILE='warrior-mobile-live.json'"));assert(app.i
 
 assert(app.includes("const nav=$('.tabs')"));assert(!app.includes("\n  $('.tab').forEach"));assert(app.includes("prompt:'none'"));assert(css.includes('large reliable mobile navigation'));
 
-assert(html.includes(`app.css?v=${version}`));assert(html.includes(`app.js?v=${version}`));assert(app.includes("updateViaCache:'none'"));assert(app.includes('controllerchange'));assert(sw.includes("cache:'no-store'"));
+assert(html.includes(`app.css?v=${version}`));assert(html.includes(`app.js?v=${version}`));assert(app.includes("updateViaCache:'none'"));assert(app.includes("register('./service-worker.js',"));assert(!app.includes('controllerchange'));assert(!app.includes('applyNotesUpdateBtn'));assert(sw.includes("cache:'no-store'"));
 
 assert(app.includes("studyView?.addEventListener('pointerup'"));assert(app.includes("'study-remote-tap'"));assert(css.includes('harden Study/Spotify touch controls'));assert(html.includes('type="button" id="remoteSpotifyNext"'));
 
