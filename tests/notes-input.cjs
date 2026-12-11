@@ -6,7 +6,7 @@ const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+decodeURIComponent(url.pathname.replace(/\/$/,'/index.html')));
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
   if(process.env.NOTES_DESKTOP&&url.pathname==='/notes/desktop.js'){res.setHeader('Content-Type','text/javascript');res.end('window.WarriorNotesDesktop={loadState:async()=>({}),getTokens:async()=>null,accessToken:async()=>null,onAuthChange:()=>{},back:async()=>{},clearTokens:async()=>{}}');return}
-  try{let data=fs.readFileSync(file);if(file.endsWith('/app.js')||file.endsWith('\\app.js'))data=data.toString().replace('boot().catch(e=>',`window.__notesTest={snapshot:()=>({ready:notesBootReady,strokes:activePage?.strokes?.length||0,points:liveStroke?.points.length||0,drawing,inkPointerId,zoom:notebookZoom,touches:noteTouchPoints.size,tool:drawTool,selected:selectedStrokeIds.size,firstPoint:activePage?.strokes?.at(-1)?.points?.[0],fingerDraw}),pages:()=>noteAll('pages'),save:()=>finishNoteInteraction(),flush:flushDrawingCloud,restore:()=>restoreCloudNotes({background:true}),cloud:fn=>{accessToken=async()=>'fixture';graph=fn},zoom:setNotebookZoom,connection:setNotesConnection,holdEnsure:()=>{const original=pagesFor;window.__releaseEnsure=null;pagesFor=async(...args)=>{const rows=await original(...args);await new Promise(r=>window.__releaseEnsure=r);return rows};window.__pendingEnsure=ensurePages({preserveEditing:true}).finally(()=>pagesFor=original)}};\nboot().catch(e=>`);
+  try{let data=fs.readFileSync(file);if(file.endsWith('/app.js')||file.endsWith('\\app.js'))data=data.toString().replace('boot().catch(e=>',`window.__notesTest={seedDensePage:()=>{const strokes=activePage.strokes;for(let i=0;i<3000;i++)strokes.push({id:'existing-'+i,tool:'pen',width:3,points:[{x:20+i%100,y:20+i%200,p:.5},{x:26+i%100,y:24+i%200,p:.5}]});let historyCopies=0;Object.defineProperty(strokes,'slice',{configurable:true,value:(...args)=>{historyCopies++;return Array.prototype.slice.apply(strokes,args)}});return()=>{delete strokes.slice;return historyCopies}},snapshot:()=>({ready:notesBootReady,strokes:activePage?.strokes?.length||0,points:liveStroke?.points.length||0,drawing,inkPointerId,zoom:notebookZoom,touches:noteTouchPoints.size,tool:drawTool,selected:selectedStrokeIds.size,firstPoint:activePage?.strokes?.at(-1)?.points?.[0],fingerDraw}),pages:()=>noteAll('pages'),save:()=>finishNoteInteraction(),flush:flushDrawingCloud,restore:()=>restoreCloudNotes({background:true}),cloud:fn=>{accessToken=async()=>'fixture';graph=fn},zoom:setNotebookZoom,connection:setNotesConnection,holdEnsure:()=>{const original=pagesFor;window.__releaseEnsure=null;pagesFor=async(...args)=>{const rows=await original(...args);await new Promise(r=>window.__releaseEnsure=r);return rows};window.__pendingEnsure=ensurePages({preserveEditing:true}).finally(()=>pagesFor=original)}};\nboot().catch(e=>`);
     const ext=path.extname(file);res.setHeader('Content-Type',({'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[ext]||'application/octet-stream');res.end(data);
   }catch{res.writeHead(404).end()}
 });
@@ -205,6 +205,19 @@ const server=http.createServer((req,res)=>{
     await fire(canvas,'pointerup','pen',147,225,414);
     await page.evaluate(()=>__notesTest.save());
     assert.equal(await page.evaluate(async()=>(await __notesTest.pages()).filter(p=>p.notebookTitle==='Palm regression').reduce((n,p)=>n+p.strokes.length,0)),savedBefore+3);
+    // Writing on an already full page must not copy its entire undo history per stroke.
+    await page.evaluate(()=>window.__historyCopies=__notesTest.seedDensePage());
+    const denseBefore=(await snap()).strokes;
+    for(let id=200;id<220;id++){
+      await fire(canvas,'pointerdown','pen',id,100,290);
+      await fire(canvas,'pointermove','pen',id,120,308);
+      await fire(canvas,'pointerup','pen',id,126,315);
+    }
+    assert.equal(await page.evaluate(()=>__historyCopies()),0);
+    assert.equal((await snap()).strokes,denseBefore+20);
+    await page.locator('#undoDrawBtn').click();assert.equal((await snap()).strokes,denseBefore+19);
+    await page.locator('#redoDrawBtn').click();assert.equal((await snap()).strokes,denseBefore+20);
+    await page.evaluate(()=>__notesTest.save());
     assert.equal(await page.evaluate(()=>window.getSelection().toString()),'');
     assert.deepEqual(errors,[]);
     await page.screenshot({path:path.join(root,'test-output/notes-input-verified.png'),fullPage:true});

@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.18.8';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.18.9';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -135,7 +135,7 @@ async function ensurePages({preserveEditing=false}={}){
 }
 function noteStatus(text,kind=''){const el=$('#drawingSaveState');if(el){el.textContent=text;el.className=`save-state ${kind}`.trim()}}
 function notePressure(e,fallback=.5){const p=Number(e.pressure);return e.pointerType==='pen'&&Number.isFinite(p)&&p>0?Math.max(.05,Math.min(1,p)):fallback}
-function canvasPoint(e,c){const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height,p:notePressure(e)}}
+function canvasPoint(e,c,rect){const r=rect||c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height,p:notePressure(e)}}
 function renderPaper(ctx,style){ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=reviewSubjectParam?'#fff9ea':'#faf9f4';ctx.fillRect(0,0,CANVAS_W,CANVAS_H);ctx.strokeStyle='#dfe4e9';ctx.lineWidth=1;if(style==='grid'){for(let x=0;x<CANVAS_W;x+=54){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,CANVAS_H);ctx.stroke()}for(let y=0;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(CANVAS_W,y);ctx.stroke()}}if(style==='dots'){ctx.fillStyle='#bac2cb';for(let x=54;x<CANVAS_W;x+=54)for(let y=54;y<CANVAS_H;y+=54){ctx.beginPath();ctx.arc(x,y,1.8,0,Math.PI*2);ctx.fill()}}if(style==='ruled'){for(let y=120;y<CANVAS_H;y+=54){ctx.beginPath();ctx.moveTo(80,y);ctx.lineTo(CANVAS_W-60,y);ctx.stroke()}ctx.strokeStyle='#efc7c7';ctx.beginPath();ctx.moveTo(125,0);ctx.lineTo(125,CANVAS_H);ctx.stroke()}ctx.restore()}
 let markerScratchCanvas=null;
 function drawMarkerLayer(ctx,strokes){const groups=new Map();for(const s of strokes||[])if(s.tool==='highlighter'){const color=s.color||'#ffe45e';if(!groups.has(color))groups.set(color,[]);groups.get(color).push(s)}for(const [color,rows] of groups){const layer=markerScratchCanvas||(markerScratchCanvas=document.createElement('canvas'));if(layer.width!==ctx.canvas.width)layer.width=ctx.canvas.width;if(layer.height!==ctx.canvas.height)layer.height=ctx.canvas.height;const ink=layer.getContext('2d');ink.clearRect(0,0,layer.width,layer.height);ink.strokeStyle=color;ink.fillStyle=color;ink.lineCap='butt';ink.lineJoin='round';for(const s of rows){const pts=s.points||[];if(!pts.length)continue;ink.lineWidth=(Number(s.width)||12)*3;if(pts.length===1){ink.fillRect(pts[0].x-ink.lineWidth/2,pts[0].y-ink.lineWidth/2,ink.lineWidth,ink.lineWidth);continue}ink.beginPath();ink.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)ink.lineTo(pts[i].x,pts[i].y);ink.stroke()}ctx.save();ctx.globalAlpha=.3;ctx.globalCompositeOperation='multiply';ctx.drawImage(layer,0,0);ctx.restore()}}
@@ -167,7 +167,30 @@ function drawItemSelection(ctx,it){
   }
   ctx.restore();
 }
-function requestAssetRerender(page,c){for(const it of page?.images||[]){if(!it.assetId||assetBitmapCache.has(it.assetId)||assetLoadPending.has(it.assetId))continue;assetRenderable(it.assetId).then(()=>{if(c?.isConnected){const hit=pageByKey(c.dataset.pageKey),p=hit?.index===activePageIndex&&activePage?.key===hit?.page?.key?activePage:hit?.page;if(p&&lassoPreview?.canvas!==c)drawPageToCanvas(p,c,{requestAssets:false})}}).catch(e=>log('note-image-render-error',{assetId:it.assetId,error:String(e)}))}}
+const assetRepaintCanvases=new Set();
+let assetRepaintTimer=0;
+function queueAssetRepaint(canvas){
+  if(!canvas.isConnected)return;
+  assetRepaintCanvases.add(canvas);
+  if(assetRepaintTimer)return;
+  const paint=()=>{
+    if(drawing||Date.now()-lastNoteInputAt<250){assetRepaintTimer=setTimeout(paint,250);return}
+    assetRepaintTimer=0;
+    for(const c of assetRepaintCanvases){
+      if(!c.isConnected)continue;
+      const key=c.dataset.pageKey,page=activePage?.key===key?activePage:pageByKey(key)?.page;
+      if(page)drawPageToCanvas(page,c,{requestAssets:false});
+    }
+    assetRepaintCanvases.clear();
+  };
+  assetRepaintTimer=setTimeout(paint,0);
+}
+function requestAssetRerender(page,c){
+  for(const it of page?.images||[]){
+    if(!it.assetId||assetBitmapCache.has(it.assetId)||assetLoadPending.has(it.assetId))continue;
+    assetRenderable(it.assetId).then(()=>queueAssetRepaint(c)).catch(e=>log('note-image-render-error',{assetId:it.assetId,error:String(e)}));
+  }
+}
 function drawPageToCanvas(page,c,{exporting=false,requestAssets=true,transparent=false,selection=!exporting}={}){if(!page||!c)return;const ctx=c.getContext('2d');if(transparent)ctx.clearRect(0,0,c.width,c.height);else renderPaper(ctx,page.paper||'ruled');for(const it of pageItems(page)){if(it.kind==='image'){const bmp=assetBitmapCache.get(it.assetId);if(bmp){ctx.save();const x=Number(it.x)||0,y=Number(it.y)||0,w=Math.max(20,Number(it.w)||500),h=Math.max(20,Number(it.h)||350),r=Number(it.rotation)||0;ctx.translate(x+w/2,y+h/2);ctx.rotate(r*Math.PI/180);ctx.globalAlpha=Number.isFinite(Number(it.opacity))?Number(it.opacity):1;ctx.drawImage(bmp,-w/2,-h/2,w,h);ctx.restore()}}else drawAttachmentCard(ctx,it)}drawMarkerLayer(ctx,page.strokes);for(const st of (page.strokes||[]).filter(s=>s.tool!=='highlighter'))drawStroke(ctx,st);if(selection&&page.key===activePage?.key){drawInkSelection(ctx);drawItemSelection(ctx,findActiveItem())}if(!exporting){if(requestAssets)requestAssetRerender(page,c);if(noteZoomPreview)paintNoteZoomPreview()}}
 function pageByKey(key){const i=drawPages.findIndex(p=>p.key===key);return i>=0?{page:drawPages[i],index:i}:null}
 function setActivePageByKey(key){const hit=pageByKey(key);if(!hit||hit.page._unloaded)return false;if(activePageChanged)saveActiveDrawing({checkpoint:true}).catch(()=>{});activePageIndex=hit.index;activePage=structuredClone(hit.page);activePage.strokes=Array.isArray(activePage.strokes)?activePage.strokes:[];activePage.images=Array.isArray(activePage.images)?activePage.images:[];activePage.attachments=Array.isArray(activePage.attachments)?activePage.attachments:[];activePageChanged=false;selectedItemId='';selectedStrokeIds.clear();selectedItemIds.clear();itemGesture=null;undoStack=[];redoStack=[];const ps=$('#paperStyle');if(ps)ps.value=activePage.paper||'ruled';updateItemTools();return true}
@@ -207,7 +230,7 @@ async function checkpointPage(page){
 }
 async function saveActiveDrawing({checkpoint=false,cloud=true}={}){
   if(!activePage||!activePageChanged)return false;
-  activePage.rev=(Number(activePage.rev)||0)+1;activePage.dirty=true;activePage.updatedAt=new Date().toISOString();const snapshot=structuredClone(activePage);drawPages[activePageIndex]=structuredClone(snapshot);activePageChanged=false;
+  activePage.rev=(Number(activePage.rev)||0)+1;activePage.dirty=true;activePage.updatedAt=new Date().toISOString();const snapshot=structuredClone(activePage);drawPages[activePageIndex]=snapshot;activePageChanged=false;
   journalDrawing(snapshot);
   const task=noteSaveQueue.catch(()=>{}).then(async()=>{await notePut('pages',snapshot);const t=Date.now();if(checkpoint||t-lastCheckpointAt>15000){lastCheckpointAt=t;await checkpointPage(snapshot)}await mirrorNoteToDisk(snapshot);clearDrawingJournal(snapshot);const live=loadJson(LIVE_INK_KEY,null);if(live?.pageKey===snapshot.key&&snapshot.strokes.some(st=>st.id===live.stroke?.id&&(st.points||[]).length>=(live.stroke.points||[]).length))localStorage.removeItem(LIVE_INK_KEY);});
   noteSaveQueue=task;try{await task}catch(e){if(activePage?.key===snapshot.key)activePageChanged=true;noteStatus('Local save failed · export a backup now','error');throw e}
@@ -666,7 +689,7 @@ function recoverNoteInput(){
     if(hadStroke)scheduleInkSave();
   }
 }
-function cancelInkForPinch(){if(drawing&&inkPointerId!==null){finishLasso(false);localStorage.removeItem(LIVE_INK_KEY);if(inkBefore)applyUndoState(inkBefore);if(inkUndoPushed&&undoStack.length)undoStack.pop();activePageChanged=inkBeforeChanged;clearDrawingJournal({...activePage,rev:(Number(activePage.rev)||0)+1});drawing=false;liveStroke=null;inkPointerId=null;itemGesture=null;strokeMove=null;lassoPath=[];const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}}
+function cancelInkForPinch(){if(drawing&&inkPointerId!==null){finishLasso(false);localStorage.removeItem(LIVE_INK_KEY);if(inkBefore)applyUndoState(inkBefore);else if(liveStroke&&activePage.strokes.at(-1)===liveStroke)activePage.strokes.pop();if(inkUndoPushed&&undoStack.length)undoStack.pop();activePageChanged=inkBeforeChanged;clearDrawingJournal({...activePage,rev:(Number(activePage.rev)||0)+1});drawing=false;liveStroke=null;inkPointerId=null;itemGesture=null;strokeMove=null;lassoPath=[];const c=activeCanvas();if(c)drawPageToCanvas(activePage,c)}}
 function stopNotebookMomentum(){if(noteMomentumFrame)cancelAnimationFrame(noteMomentumFrame);noteMomentumFrame=0}
 function startNotebookMomentum(vx,vy){stopNotebookMomentum();const vp=$('#drawingViewport');vx=Math.max(-3,Math.min(3,vx));vy=Math.max(-3,Math.min(3,vy));let last=performance.now();const step=now=>{const dt=Math.min(32,Math.max(1,now-last));last=now;const x=vp.scrollLeft,y=vp.scrollTop;vp.scrollLeft+=vx*dt;vp.scrollTop+=vy*dt;const decay=Math.exp(-dt/220);vx*=decay;vy*=decay;if(vp.scrollLeft===x)vx=0;if(vp.scrollTop===y)vy=0;if(Math.hypot(vx,vy)>.025&&currentView==='notes'&&notesScreen==='editor')noteMomentumFrame=requestAnimationFrame(step);else noteMomentumFrame=0};noteMomentumFrame=requestAnimationFrame(step)}
 let lastPenInputAt=-Infinity,inkPointerType='',inkTool='pen',noteInkSaveTimer=null;
@@ -911,7 +934,7 @@ function bindNotesMode(){const run=fn=>()=>Promise.resolve().then(fn).catch(e=>{
   $('#libraryRestoreBtn').addEventListener('click',run(async()=>{await connectNotes({forcePull:true});await renderNotebookLibrary()}));$('#libraryExportBtn').addEventListener('click',run(()=>exportNotebookFile({all:true})));$('#libraryImportBtn').addEventListener('click',()=>$('#importNotesBackupInput').click());$('#toggleNoteSidebarBtn').addEventListener('click',()=>{const on=$('#notesEditor').classList.toggle('show-details');$('#toggleNoteSidebarBtn').setAttribute('aria-expanded',String(on));resizeNotebookCamera()});$('#noteFileActionsBtn').addEventListener('click',run(()=>showNotebookActions()));$('#closeNoteActionsBtn').addEventListener('click',()=>$('#noteActionsDialog').hidden=true);$('#renameNotebookBtn').addEventListener('click',run(renameNotebook));$('#exportNotebookBtn').addEventListener('click',run(()=>exportNotebookFile()));$('#shareNotebookBtn').addEventListener('click',run(()=>exportNotebookFile({share:true})));$('#printNotebookBtn').addEventListener('click',run(printNotebook));$('#exportNotebookPdfBtn').addEventListener('click',run(()=>exportNotebookPDF()));$('#shareNotebookPdfBtn').addEventListener('click',run(()=>exportNotebookPDF({local:true})));$('#editNotebookBtn').addEventListener('click',run(async()=>{const g=actionGroup();$('#noteActionsDialog').hidden=true;await openNotebookFile(g.key)}));$('#deleteNotebookBtn').addEventListener('click',run(()=>trashNotebook()));$('#restoreDeletedNotebookBtn').addEventListener('click',run(()=>trashNotebook(true)));$('#exportAllNotebooksBtn').addEventListener('click',run(()=>exportNotebookFile({all:true})));$('#restoreNotebookRevisionsBtn').addEventListener('click',run(recoverNotebookCheckpoint));
   $('#zoomOutBtn').addEventListener('click',()=>setNotebookZoom(notebookZoom/1.2));$('#zoomInBtn').addEventListener('click',()=>setNotebookZoom(notebookZoom*1.2));$('#zoomResetBtn').addEventListener('click',resetNotebookView);$$('[data-ink]').forEach(b=>b.addEventListener('click',()=>{setNotebookInk(b.dataset.ink)}));$('#notesText').addEventListener('input',()=>{if(activePage){activePage.typedText=$('#notesText').value;activePageChanged=true;saveActiveDrawing().catch(()=>{})}saveNote()});bindNotebookGestures();
   document.addEventListener('keydown',e=>{if(currentView!=='notes'||!$('#pdfImportDialog').hidden)return;if(e.key==='Escape'&&!$('#noteActionsDialog').hidden){e.preventDefault();$('#noteActionsDialog').hidden=true;return}if(notesScreen!=='editor')return;const typing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();run(flushDrawingCloud)();return}if(typing||!$('#noteActionsDialog').hidden||!$('#newNotebookDialog').hidden)return;const key=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();e.shiftKey?redoDrawing():undoDrawing()}else if((e.ctrlKey||e.metaKey)&&key==='y'){e.preventDefault();redoDrawing()}else if(!e.ctrlKey&&!e.metaKey&&!e.altKey){const tool={p:'pen',e:'eraser',h:'hand',l:'lasso',t:'text',v:'select',r:'rectangle',o:'ellipse'}[key];if(tool){e.preventDefault();selectNoteTool(tool)}else if(key==='delete'||key==='backspace'){e.preventDefault();run(deleteSelectedItem)()}else if(key==='+'||key==='=')setNotebookZoom(notebookZoom*1.2);else if(key==='-')setNotebookZoom(notebookZoom/1.2);else if(key==='0')resetNotebookView();else if(key==='escape')run(showNotebookFiles)()}});
-  window.addEventListener('online',()=>{scheduleNoteCloud(200);connectNotes({forcePull:true}).catch(()=>{})});window.addEventListener('offline',()=>setNotesConnection('offline'));document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentView==='notes')connectNotes().catch(()=>{})});setInterval(()=>{if(!document.hidden&&currentView==='notes'&&!drawing)connectNotes().catch(()=>{})},60000);window.addEventListener('pagehide',()=>{stopNotebookMomentum();noteTouchPoints.clear();notePinch=null;noteGestureLocked=false;emergencyDrawingSnapshot();saveActiveDrawing({checkpoint:true,cloud:false}).catch(()=>{})});setInterval(()=>{if(!document.hidden)refreshNoteSafety().then(n=>{if(n)scheduleNoteCloud(200)}).catch(()=>{})},60000)
+  window.addEventListener('online',()=>{scheduleNoteCloud(200);connectNotes({forcePull:true}).catch(()=>{})});window.addEventListener('offline',()=>setNotesConnection('offline'));document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentView==='notes')connectNotes().catch(()=>{})});setInterval(()=>{if(!document.hidden&&currentView==='notes'&&!drawing)connectNotes().catch(()=>{})},60000);window.addEventListener('pagehide',()=>{stopNotebookMomentum();noteTouchPoints.clear();notePinch=null;noteGestureLocked=false;emergencyDrawingSnapshot();saveActiveDrawing({checkpoint:true,cloud:false}).catch(()=>{})});setInterval(()=>{if(!document.hidden&&!notesBusyWriting())refreshNoteSafety().then(n=>{if(n)scheduleNoteCloud(200)}).catch(()=>{})},60000)
 }
 
 
@@ -1039,15 +1062,16 @@ function appendInkEvents(e,c){
   if(!liveStroke||!activePage)return;
   const r=inkCanvasRect||c.getBoundingClientRect(),sx=c.width/r.width,sy=c.height/r.height;
   const coalesced=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
-  const events=[...coalesced,e],added=[];let last=liveStroke.points.at(-1);
-  for(const ev of events){
+  let added=false,last=liveStroke.points.at(-1);
+  for(let i=0;i<=coalesced.length;i++){
+    const ev=coalesced[i]||e;
     if(!Number.isFinite(ev.clientX)||!Number.isFinite(ev.clientY))continue;
     if(Number.isFinite(ev.timeStamp)&&ev.timeStamp<(liveStroke.lastSampleTime??-Infinity))continue;
     const pt={x:(ev.clientX-r.left)*sx,y:(ev.clientY-r.top)*sy,p:notePressure(ev,last.p)};
     liveStroke.lastSampleTime=ev.timeStamp;
-    if(Math.hypot(pt.x-last.x,pt.y-last.y)>.001||Math.abs(pt.p-last.p)>.01){liveStroke.points.push(pt);added.push(pt);last=pt}
+    if(Math.hypot(pt.x-last.x,pt.y-last.y)>.001||Math.abs(pt.p-last.p)>.01){liveStroke.points.push(pt);added=true;last=pt}
   }
-  if(!added.length)return;
+  if(!added)return;
   activePageChanged=true;
   if(!inkPaintPending)inkPaintPending={canvas:c,stroke:liveStroke};
   if(!inkPaintFrame)inkPaintFrame=requestAnimationFrame(()=>flushInkPaint());
@@ -1064,7 +1088,7 @@ function bindCanvas(c){
     if(activePage?.key!==c.dataset.pageKey&&!setActivePageByKey(c.dataset.pageKey))return;
     if(itemTarget)inkTool='select';
     inkCanvasRect=c.getBoundingClientRect();
-    e.preventDefault();noteInputEpoch++;lastNoteInputAt=Date.now();window.getSelection()?.removeAllRanges();const p=canvasPoint(e,c);inkBefore=pageUndoState(true);inkBeforeChanged=activePageChanged;inkUndoPushed=false;inkStart=p;
+    e.preventDefault();noteInputEpoch++;lastNoteInputAt=Date.now();window.getSelection()?.removeAllRanges();const p=canvasPoint(e,c,inkCanvasRect);inkBefore=['select','eraser'].includes(inkTool)?pageUndoState(true):null;inkBeforeChanged=activePageChanged;inkUndoPushed=false;inkStart=p;
     if(inkTool==='text'){addTextAt(p).catch(err=>noteStatus(String(err),'error'));return}
     markerLiveBase=null;if(inkTool==='highlighter'){markerLiveBase=document.createElement('canvas');markerLiveBase.width=c.width;markerLiveBase.height=c.height;drawPageToCanvas({...activePage,strokes:activePage.strokes.filter(s=>s.tool!=='highlighter')},markerLiveBase,{exporting:true})}drawing=true;inkPointerType=e.pointerType;inkPointerId=e.pointerId;try{c.setPointerCapture?.(e.pointerId)}catch(_){};lastStrokeSafetySaveAt=Date.now();
     if(inkTool==='select'){beginItemGesture(p,itemTarget?.item||notebookItemAt(p),itemTarget?.corner);return}
@@ -1072,42 +1096,62 @@ function bindCanvas(c){
       selectedItemId='';updateItemTools();drawPageToCanvas(activePage,c);
     }
     if(inkTool==='lasso'){startLassoPreview(c,p,e.pointerType);return}
-    pushUndo(inkBefore);inkUndoPushed=true;activePageChanged=true;
-    if(inkTool==='eraser'){eraseAt(p);liveStroke=null}
-    else{liveStroke={id:`s${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,tool:inkTool,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value||'fountain',points:[p]};activePage.strokes.push(liveStroke);if(inkTool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),liveStroke)}
+    inkUndoPushed=true;activePageChanged=true;
+    if(inkTool==='eraser'){pushUndo(inkBefore);eraseAt(p);liveStroke=null}
+    else{liveStroke={id:`s${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,tool:inkTool,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value||'fountain',points:[p]};pushUndo({removeStrokeId:liveStroke.id});activePage.strokes.push(liveStroke);if(inkTool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),liveStroke)}
   },{passive:false});
   const moveInk=e=>{
     if(!drawing||e.pointerId!==inkPointerId||!activePage||activePage.key!==c.dataset.pageKey||noteGestureLocked)return;
     if(e.type!=='pointerrawupdate'&&e.cancelable)e.preventDefault();lastNoteInputAt=Date.now();
     if(['pen','pencil','highlighter'].includes(inkTool)){appendInkEvents(e,c);return}
-    const coalesced=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[],events=coalesced.length?coalesced:[e];
+    const coalesced=e.getCoalescedEvents?.()||[],events=coalesced.length?coalesced:[e],rect=inkCanvasRect||c.getBoundingClientRect();
     if(inkTool==='lasso'){updateLassoPreview([...events,e]);return}
-    if(inkTool==='select'){moveItemGesture(canvasPoint(e,c));return}
-    const p=canvasPoint(events[events.length-1],c);
+    if(inkTool==='select'){moveItemGesture(canvasPoint(e,c,rect));return}
+    const p=canvasPoint(events[events.length-1],c,rect);
     if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,p);activePageChanged=true;drawPageToCanvas(activePage,c)}
-    else if(inkTool==='eraser'){for(const ev of [...events,e])eraseAt(canvasPoint(ev,c))}else appendInkEvents(e,c);
+    else if(inkTool==='eraser'){for(const ev of [...events,e])eraseAt(canvasPoint(ev,c,rect))}else appendInkEvents(e,c);
   };
   c.addEventListener('pointermove',moveInk,{passive:false});
-  if('onpointerrawupdate' in window)c.addEventListener('pointerrawupdate',e=>{if(inkTool==='pen'||inkTool==='pencil')moveInk(e)},{passive:true});
+  if('onpointerrawupdate' in window&&typeof PointerEvent.prototype.getCoalescedEvents!=='function')c.addEventListener('pointerrawupdate',e=>{if(inkTool==='pen'||inkTool==='pencil')moveInk(e)},{passive:true});
   const end=async e=>{if(!drawing||e.pointerId!==inkPointerId||activePage?.key!==c.dataset.pageKey)return;lastNoteInputAt=Date.now();if(e.type==='pointerup'){if(inkTool==='lasso'||inkTool==='select')moveInk(e);if(inkTool==='eraser')eraseAt(canvasPoint(e,c));if(['line','rectangle','ellipse'].includes(inkTool)&&liveStroke){liveStroke.points=shapePoints(inkTool,inkStart,canvasPoint(e,c));drawPageToCanvas(activePage,c)}else if(liveStroke)appendInkEvents(e,c)}flushInkPaint(true);clearTimeout(inkJournalTimer);inkJournalTimer=null;journalLiveInk();drawing=false;inkPointerId=null;try{c.releasePointerCapture?.(e.pointerId)}catch(_){}
     if(inkTool==='eraser')flushEraserPaint();
     if(e.pointerType==='pen')lastPenInputAt=performance.now();
     if(inkTool==='lasso')finishLasso(e.type==='pointerup');
-    if(liveStroke?.tool==='highlighter')drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select'){const changed=itemGesture?.changed;itemGesture=null;if(changed)drawPageToCanvas(activePage,c)}liveStroke=null;scheduleInkSave();maybeGrowInfinitePaper().catch(()=>{})};
+    if(liveStroke?.tool==='highlighter')drawPageToCanvas(activePage,c);markerLiveBase=null;if(inkTool==='select'){const changed=itemGesture?.changed;itemGesture=null;if(changed)drawPageToCanvas(activePage,c)}liveStroke=null;scheduleInkSave()};
   for(const type of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(type,e=>end(e).catch(err=>{
     recoverNoteInput();noteStatus(String(err.message||err),'error');
   }),{passive:false});
   c.addEventListener('dblclick',e=>{if(drawTool!=='select')return;if(activePage?.key!==c.dataset.pageKey&&!setActivePageByKey(c.dataset.pageKey))return;const it=notebookItemAt(canvasPoint(e,c));if(it){selectedItemId=it.id;updateItemTools();if(it.kind==='text'){const text=prompt('Edit text',it.text||it.name);if(text!==null){pushUndo();Object.assign(findActiveItem(it.id),{text,name:text});activePageChanged=true;drawPageToCanvas(activePage,c);saveActiveDrawing().catch(()=>{})}}else openSelectedItem().catch(()=>{})}})
 }
 function bindDrawing(){if(loadJson('warriorPendingPDF',null)){renderPDFTransfer('PDF waiting for PC confirmation');setTimeout(()=>checkPDFDelivery().catch(()=>{}),2000)}if(globalThis.WarriorNotesDesktop?.pdfInbox){const inbox=document.createElement('button');inbox.type='button';inbox.textContent='Receive PDFs on this PC';inbox.onclick=async()=>{inbox.disabled=true;try{const status=await WarriorNotesDesktop.pdfInbox();renderPDFTransfer(status?.ok?'PDF inbox checked · '+(status.pending||0)+' queued · Downloads':status?.error||'Could not reach the PDF receiver')}catch(e){renderPDFTransfer(String(e.message||e))}finally{inbox.disabled=false}};$('#libraryRestoreBtn').after(inbox)}const vp=$('#drawingViewport');vp?.addEventListener('scroll',()=>maybeGrowInfinitePaper().catch(()=>{}),{passive:true});renderInfiniteNotebook()}
-function undoDrawing(){if(noteReadOnly)return;selectedItemIds.clear();selectedStrokeIds.clear();localStorage.removeItem(LIVE_INK_KEY);if(!activePage||!undoStack.length)return;redoStack.push(pageUndoState());applyUndoState(undoStack.pop());selectedItemId='';activePageChanged=true;const c=activeCanvas();if(c)drawPageToCanvas(activePage,c);updateItemTools();saveActiveDrawing({checkpoint:false})}
-function redoDrawing(){if(noteReadOnly)return;selectedItemIds.clear();selectedStrokeIds.clear();if(!activePage||!redoStack.length)return;undoStack.push(pageUndoState());applyUndoState(redoStack.pop());selectedItemId='';activePageChanged=true;const c=activeCanvas();if(c)drawPageToCanvas(activePage,c);updateItemTools();saveActiveDrawing({checkpoint:false})}
+function moveNoteHistory(source,destination){
+  if(noteReadOnly||!activePage||!source.length)return;
+  selectedItemIds.clear();selectedStrokeIds.clear();selectedItemId='';
+  localStorage.removeItem(LIVE_INK_KEY);
+  const edit=source.pop();
+  if(edit.removeStrokeId){
+    const index=activePage.strokes.findIndex(stroke=>stroke.id===edit.removeStrokeId);
+    if(index<0)return;
+    const [stroke]=activePage.strokes.splice(index,1);
+    destination.push({strokeToInsert:stroke,index});
+  }else if(edit.strokeToInsert){
+    activePage.strokes.splice(edit.index,0,edit.strokeToInsert);
+    destination.push({removeStrokeId:edit.strokeToInsert.id});
+  }else{
+    destination.push(pageUndoState());
+    applyUndoState(edit);
+  }
+  activePageChanged=true;drawPageToCanvas(activePage,activeCanvas());updateItemTools();
+  saveActiveDrawing({checkpoint:false}).catch(e=>noteStatus(String(e.message||e),'error'));
+}
+function undoDrawing(){moveNoteHistory(undoStack,redoStack)}
+function redoDrawing(){moveNoteHistory(redoStack,undoStack)}
 
 function setNotesConnection(kind,error=''){if(!navigator.onLine)kind='offline';notesConnectionState=kind;notesConnectionError=error;const bar=$('#notesConnectionBar');if(!bar)return;bar.hidden=kind==='connected';bar.className=`notes-connection-bar ${kind}`;const toggle=$('#noteExtraToggle');if(toggle)toggle.classList.toggle('note-backup-attention',['error','offline','auth'].includes(kind));const label={pending:'Saved locally · notebook backup pending',connecting:'Connecting OneDrive…',syncing:'Syncing your notebooks…',auth:'Saved locally · reconnect OneDrive',offline:'Offline · your notes are saved on this device',error:'Saved locally · OneDrive sync needs attention'};$('#notesConnectionMessage').textContent=kind==='error'&&error?'Saved locally · '+error:label[kind]||error||'Connect OneDrive';$('#notesConnectionMessage').title=error;const btn=$('#notesReconnectBtn');btn.disabled=kind==='connecting'||kind==='syncing';btn.textContent=kind==='pending'?'Sync now':kind==='auth'?'Connect OneDrive':kind==='offline'?'Retry':kind==='error'?'Retry / reconnect':'Connecting…'}
 async function connectNotes({allowRedirect=false,forcePull=false}={}){
   if(notesBusyWriting())return false;
   if(notesConnectionBusy){const result=await notesConnectionBusy;if(forcePull)return connectNotes({forcePull});return result}
-  notesConnectionBusy=(async()=>{if(!navigator.onLine){setNotesConnection('offline');return false}setNotesConnection('connecting');const token=await accessToken();if(!token){setNotesConnection('auth');const retryAfter=Number(localStorage.getItem('warriorAutoAuthRetryAfter')||0);if(allowRedirect&&Date.now()>retryAfter&&!document.hidden&&!drawing){localStorage.setItem('warriorAutoAuthRetryAfter',String(Date.now()+6*60*60*1000));await login({prompt:'none',auto:true})}return false}setNotesConnection('syncing');await flushDrawingCloud();if(forcePull&&(await noteAll('pages')).some(notePageNeedsBackup))await flushDrawingCloud();if((forcePull||Date.now()-notesPullAt>45000)&&!drawing){await restoreCloudNotes({background:true});notesPullAt=Date.now()}const remaining=await refreshNoteSafety();setNotesConnection(remaining?'pending':'connected');if(notesScreen==='library')await renderNotebookLibrary();return true})().catch(e=>{setNotesConnection(navigator.onLine?'error':'offline',String(e.message||e));log('notes-connect-error',{error:String(e.message||e)});return false});try{return await notesConnectionBusy}finally{notesConnectionBusy=null}
+  notesConnectionBusy=(async()=>{if(!navigator.onLine){setNotesConnection('offline');return false}setNotesConnection('connecting');const token=await accessToken();if(!token){setNotesConnection('auth');const retryAfter=Number(localStorage.getItem('warriorAutoAuthRetryAfter')||0);if(allowRedirect&&Date.now()>retryAfter&&!document.hidden&&!drawing){localStorage.setItem('warriorAutoAuthRetryAfter',String(Date.now()+6*60*60*1000));await login({prompt:'none',auto:true})}return false}setNotesConnection('syncing');await flushDrawingCloud();if(notesBusyWriting())return false;if(forcePull&&(await noteAll('pages')).some(notePageNeedsBackup))await flushDrawingCloud();if((forcePull||Date.now()-notesPullAt>45000)&&!drawing){await restoreCloudNotes({background:true});notesPullAt=Date.now()}if(notesBusyWriting())return false;const remaining=await refreshNoteSafety();setNotesConnection(remaining?'pending':'connected');if(notesScreen==='library')await renderNotebookLibrary();return true})().catch(e=>{setNotesConnection(navigator.onLine?'error':'offline',String(e.message||e));log('notes-connect-error',{error:String(e.message||e)});return false});try{return await notesConnectionBusy}finally{notesConnectionBusy=null}
 }
 async function reconnectNotes(){if(!navigator.onLine){setNotesConnection('offline');return}if(/403|Reconnect Microsoft|sign-in expired/i.test(notesConnectionError)||!await accessToken()){await login({prompt:'select_account'});return}await connectNotes({forcePull:true})}
 
@@ -1128,17 +1172,26 @@ async function flushDrawingCloud(){
   noteCloudBusy=(async()=>{
     if(activePageChanged&&!drawing)await saveActiveDrawing({cloud:false});await noteSaveQueue;
     const token=await accessToken();if(!token){setNotesConnection(navigator.onLine?'auth':'offline');await refreshNoteSafety();return false}
-    const assets=(await noteAll('assets')).filter(noteAssetNeedsBackup),pages=(await noteAll('pages')).filter(notePageNeedsBackup);
+    const deferBackup=()=>{
+      if(!notesBusyWriting())return false;
+      scheduleNoteCloud(1500);return true;
+    };
+    if(deferBackup())return false;
+    const assets=(await noteAll('assets')).filter(noteAssetNeedsBackup);
+    if(deferBackup())return false;
+    const pages=(await noteAll('pages')).filter(notePageNeedsBackup);
+    if(deferBackup())return false;
     if(!assets.length&&!pages.length){const remaining=await finishNoteBackupStatus();return !remaining}
     noteStatus(`Backing up ${assets.length+pages.length} items…`,'dirty');
-    for(const a of assets)await uploadAsset(a);
-    for(const p of pages){await uploadPageSnapshot(p);const latest=await markPageBackedUp(p);
+    for(const a of assets){if(deferBackup())return false;await uploadAsset(a)}
+    for(const p of pages){if(deferBackup())return false;await uploadPageSnapshot(p);const latest=await markPageBackedUp(p);
       if(latest){
         // Never replace the live drawing object: a pen may be adding an unsaved stroke.
         if(activePage?.key===latest.key&&!activePageChanged&&!drawing&&noteContentSignature(activePage)===noteContentSignature(p)){activePage.dirty=false;activePage.cloudRev=latest.rev;activePage.cloudBackedAt=latest.cloudBackedAt}
         const di=drawPages.findIndex(x=>x.key===latest.key);if(di>=0&&activePage?.key!==latest.key)drawPages[di]=structuredClone(latest);
       }
     }
+    if(deferBackup())return false;
     const remaining=await finishNoteBackupStatus();$('#noteSafetyStatus').textContent=`Last notebook backup: ${new Date().toLocaleTimeString()} · ${assets.length} media`;return true
   })();try{return await noteCloudBusy}catch(e){setNotesConnection(navigator.onLine?'error':'offline',String(e.message||e));throw e}finally{noteCloudBusy=null}
 }
