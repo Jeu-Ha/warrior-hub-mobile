@@ -86,13 +86,35 @@
   }
   function apply(state){
     if(!state||typeof state!=='object')return state;
-    const courses=(Array.isArray(state.courses)?state.courses:[]).map(c=>({...c}));
-    let course=courses.find(isChem);
-    if(!course){course={id:COURSE_ID,code:'CHM 1140',name:'General Chemistry II',term:'Fall 2026',source:'syllabus',url:`https://canvas.wayne.edu/courses/${COURSE_ID}`};courses.push(course)}
-    const inventory=new Map();for(const a of [...(state.assignmentsOutsideSchedule||[]),...(state.assignments||[])])inventory.set(String(a.id),a);
-    const all=applyGroup3(state,enrichAssignments([...inventory.values()],course));
-    const assignments=globalThis.WarriorAssignments?.forSchedule(all,state.schedule,courses,state.scheduleMeta?.term)||all,kept=new Set(assignments.map(a=>String(a.id))),assignmentsOutsideSchedule=all.filter(a=>!kept.has(String(a.id)));
-    course.calculatedGrade=summary(course,assignments);return {...state,courses,assignments,assignmentsOutsideSchedule};
+    const merge=(archive,live)=>[...new Map([...(archive||[]),...(live||[])].map(row=>[String(row.id??row.code??row.url),row])).values()];
+    const courses=merge(state.coursesOutsideSchedule,state.courses).map(c=>({...c}));
+    const api=globalThis.WarriorAssignments;
+    let scope=api?.roster?.(state.schedule,courses,state.scheduleMeta?.term);
+    const fall=!scope?.active||scope.active==='202609';
+    let course=courses.find(c=>isChem(c)&&(!scope||scope.allowed(c)));
+    if(fall&&!course&&!courses.some(c=>String(c.id)===String(COURSE_ID))){
+      course={id:COURSE_ID,code:'CHM 1140',name:'General Chemistry II',term:'Fall 2026',source:'syllabus',url:'https://canvas.wayne.edu/courses/'+COURSE_ID};
+      courses.push(course);
+      scope=api?.roster?.(state.schedule,courses,state.scheduleMeta?.term);
+    }
+    const inventory=merge(state.assignmentsOutsideSchedule,state.assignments);
+    let assignments=scope?inventory.filter(scope.matches):inventory;
+    if(fall&&course&&(!scope||scope.allowed(course))){
+      assignments=enrichAssignments(assignments,course);
+      course.calculatedGrade=summary(course,assignments);
+    }
+    if(fall&&(!scope||scope.matches({courseCode:'MAT 2120'})))assignments=applyGroup3({...state,courses:scope?.courses||courses},assignments);
+    const kept=new Set(assignments.map(a=>String(a.id)));
+    const next={...state,courses:scope?.courses||courses,assignments,assignmentsOutsideSchedule:inventory.filter(a=>!kept.has(String(a.id))&&(!scope||!scope.matches(a)))};
+    if(scope){
+      next.coursesOutsideSchedule=courses.filter(c=>!scope.allowed(c));
+      const news=merge(state.announcementsOutsideSchedule,state.announcements);
+      next.announcements=news.filter(scope.matches);
+      next.announcementsOutsideSchedule=news.filter(n=>!scope.matches(n));
+      if(state.study?.focusAssignmentId&&!kept.has(String(state.study.focusAssignmentId))&&inventory.some(a=>String(a.id)===String(state.study.focusAssignmentId)))
+        next.study={...state.study,focusAssignmentId:'',focusText:state.study.focusTodoId?state.study.focusText:''};
+    }
+    return next;
   }
   globalThis.WarriorCourseRules={apply,summary,isChem,examNumber,category,EXAMS,POLICY,GROUP3};
 })();
