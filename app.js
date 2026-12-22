@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.19.0';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.20.0';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -92,7 +92,7 @@ function toggleTodoMobile(id){const nowIso=new Date().toISOString();state={...st
 function addSubTodoMobile(parentId){const title=prompt('Subtask');if(String(title||'').trim())addTodo(title,'',parentId)}
 function toggleAssignmentDoneMobile(id){id=String(id||'');if(!id)return;const cur={...(state.manualAssignmentStatus||{})},nowIso=new Date().toISOString();if(cur[id]?.submitted)delete cur[id];else cur[id]={submitted:true,updatedAt:nowIso};state={...state,manualAssignmentStatus:cur};markClock('manualAssignmentStatus');saveLocalCloud();schedulePush(250);renderView()}
 
-function setView(name){if(currentView==='notes'&&name!=='notes')finishNoteInteraction().catch(e=>noteStatus(String(e.message||e),'error'));if(name==='notes'&&currentView!=='notes'){notesScreen='library';if(notesBootReady)connectNotes().catch(()=>{})}if(name!=='notes')stopNotebookMomentum();currentView=name;document.body.classList.toggle('notes-workspace-mode',name==='notes');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('.view').forEach(x=>x.classList.toggle('active',x.id===`view-${name}`));renderView()}
+function setView(name){if(currentView==='notes'&&name!=='notes')liveNotes?.leave();if(currentView==='notes'&&name!=='notes')finishNoteInteraction().catch(e=>noteStatus(String(e.message||e),'error'));if(name==='notes'&&currentView!=='notes'){notesScreen='library';if(notesBootReady)connectNotes().catch(()=>{})}if(name!=='notes')stopNotebookMomentum();currentView=name;document.body.classList.toggle('notes-workspace-mode',name==='notes');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('.view').forEach(x=>x.classList.toggle('active',x.id===`view-${name}`));renderView()}
 function renderView(){if(currentView==='today')renderToday();else if(currentView==='assignments')renderAssignments();else if(currentView==='todos')renderTodos();else if(currentView==='calendar')renderCalendar();else if(currentView==='schedule')renderSchedule();else if(currentView==='news')renderNews();else if(currentView==='mail')renderMail();else if(currentView==='study')renderRemoteStudy();else if(currentView==='notes')renderNotes().catch(e=>noteStatus(String(e.message||e),'error'));else if(currentView==='setup')renderSetup()}
 function renderAll(){state=globalThis.WarriorCourseRules?.apply(state)||state;const d=new Date();$('#todayLabel').textContent=`${new Intl.DateTimeFormat(undefined,{weekday:'long',month:'short',day:'numeric'}).format(d).toUpperCase()} · v${APP_VERSION}`;renderView();renderStatus()}
 function renderStatus(msg){const b=$('#statusBanner');if(msg){b.textContent=msg.text;b.className=`status-banner ${msg.kind||''}`;return}if(!cfg.clientId){b.textContent='Setup required · add Microsoft client ID';b.className='status-banner'}else if(!cloud){b.textContent='Ready to sign in and sync OneDrive';b.className='status-banner'}else{b.textContent=`OneDrive cache · ${cloud.warriorState?.assignments?.length||0} assignments · ${meta.lastSyncAt?fmtDate(meta.lastSyncAt,{hour:'numeric',minute:'2-digit'}):'not synced'}`;b.className='status-banner ok'}}
@@ -204,7 +204,7 @@ function requestAssetRerender(page,c){
     assetRenderable(it.assetId).then(()=>queueAssetRepaint(c)).catch(e=>log('note-image-render-error',{assetId:it.assetId,error:String(e)}));
   }
 }
-function drawPageToCanvas(page,c,{exporting=false,requestAssets=true,transparent=false,selection=!exporting}={}){if(!page||!c)return;const ctx=c.getContext('2d');if(transparent)ctx.clearRect(0,0,c.width,c.height);else renderPaper(ctx,page.paper||'ruled');for(const it of pageItems(page)){if(it.kind==='image'){const bmp=assetBitmapCache.get(it.assetId);if(bmp){ctx.save();const x=Number(it.x)||0,y=Number(it.y)||0,w=Math.max(20,Number(it.w)||500),h=Math.max(20,Number(it.h)||350),r=Number(it.rotation)||0;ctx.translate(x+w/2,y+h/2);ctx.rotate(r*Math.PI/180);ctx.globalAlpha=Number.isFinite(Number(it.opacity))?Number(it.opacity):1;ctx.drawImage(bmp,-w/2,-h/2,w,h);ctx.restore()}}else drawAttachmentCard(ctx,it)}drawMarkerLayer(ctx,page.strokes);for(const st of (page.strokes||[]).filter(s=>s.tool!=='highlighter'))drawStroke(ctx,st);if(selection&&page.key===activePage?.key){drawInkSelection(ctx);drawItemSelection(ctx,findActiveItem())}if(!exporting){if(requestAssets)requestAssetRerender(page,c);if(noteZoomPreview)paintNoteZoomPreview()}}
+function drawPageToCanvas(page,c,{exporting=false,requestAssets=true,transparent=false,selection=!exporting}={}){if(!page||!c)return;const ctx=c.getContext('2d');if(transparent)ctx.clearRect(0,0,c.width,c.height);else renderPaper(ctx,page.paper||'ruled');for(const it of pageItems(page)){if(it.kind==='image'){const bmp=assetBitmapCache.get(it.assetId);if(bmp){ctx.save();const x=Number(it.x)||0,y=Number(it.y)||0,w=Math.max(20,Number(it.w)||500),h=Math.max(20,Number(it.h)||350),r=Number(it.rotation)||0;ctx.translate(x+w/2,y+h/2);ctx.rotate(r*Math.PI/180);ctx.globalAlpha=Number.isFinite(Number(it.opacity))?Number(it.opacity):1;ctx.drawImage(bmp,-w/2,-h/2,w,h);ctx.restore()}}else drawAttachmentCard(ctx,it)}drawMarkerLayer(ctx,page.strokes);for(const st of (page.strokes||[]).filter(s=>s.tool!=='highlighter'))drawStroke(ctx,st);if(selection&&page.key===activePage?.key){drawInkSelection(ctx);drawItemSelection(ctx,findActiveItem())}if(!exporting){liveNotes?.redraw(c);if(requestAssets)requestAssetRerender(page,c);if(noteZoomPreview)paintNoteZoomPreview()}}
 function pageByKey(key){const i=drawPages.findIndex(p=>p.key===key);return i>=0?{page:drawPages[i],index:i}:null}
 function setActivePageByKey(key){const hit=pageByKey(key);if(!hit||hit.page._unloaded)return false;if(activePageChanged)saveActiveDrawing({checkpoint:true}).catch(()=>{});activePageIndex=hit.index;activePage=structuredClone(hit.page);activePage.strokes=Array.isArray(activePage.strokes)?activePage.strokes:[];activePage.images=Array.isArray(activePage.images)?activePage.images:[];activePage.attachments=Array.isArray(activePage.attachments)?activePage.attachments:[];activePageChanged=false;selectedItemId='';selectedStrokeIds.clear();selectedItemIds.clear();itemGesture=null;undoStack=[];redoStack=[];const ps=$('#paperStyle');if(ps)ps.value=activePage.paper||'ruled';updateItemTools();return true}
 function renderDrawing(){for(const c of $$('#infinitePaper canvas[data-page-key]')){const hit=pageByKey(c.dataset.pageKey);if(hit)drawPageToCanvas(hit.index===activePageIndex&&activePage?.key===hit.page.key?activePage:hit.page,c)}}
@@ -281,7 +281,7 @@ async function maybeGrowInfinitePaper(){
   // Keep a small paper buffer below the writer without re-rendering the whole notebook.
   if(vp.scrollHeight-vp.scrollTop-vp.clientHeight<1200)await appendBlankSegment();
 }
-async function switchDrawContext(course,date){await finishNoteInteraction();drawCourse=course||'general';drawDate=date||localDateKey(new Date());activePageIndex=0;await ensurePages();loadNoteText();await renderDayChips();renderNotebookContext();await refreshNoteSafety();noteCameraNeedsCenter=true;}
+async function switchDrawContext(course,date){if(course!==drawCourse||date!==drawDate)liveNotes?.leave();await finishNoteInteraction();drawCourse=course||'general';drawDate=date||localDateKey(new Date());activePageIndex=0;await ensurePages();loadNoteText();await renderDayChips();renderNotebookContext();await refreshNoteSafety();noteCameraNeedsCenter=true;}
 function renderNotebookContext(){const label=activePage?notebookSubject(activePage)+(activePage.notebookFolder?' / '+activePage.notebookFolder:''):'Notebook';$('#notebookContext').textContent=label;const sub=$('#notesAppSubtitle');if(sub)sub.textContent=label;refreshSubjectReview()}
 async function renderDayChips(){const pages=drawCourse.startsWith('book-')?drawPages:await noteAllIndex('pages','courseDate',IDBKeyRange.bound([drawCourse],[drawCourse,[]])),daysWithInk=new Set();for(const p of pages){if(pageHasContent(p))daysWithInk.add(p.dateKey)}const keys=[...new Set([drawDate,localDateKey(new Date()),...daysWithInk])].sort().reverse();$('#noteDayChips').innerHTML=keys.map(k=>{const today=k===localDateKey(new Date()),label=today?'Today':fmtDate(`${k}T12:00:00`,{weekday:'short',month:'short',day:'numeric'});return `<button class="note-day-chip ${k===drawDate?'active':''}" data-note-date="${k}">${esc(label)}${daysWithInk.has(k)?'<span class="ink-dot" aria-label="has notes">●</span>':''}</button>`}).join('')}
 async function renderNotes(){if(drawing)return;applyNotesScreen();if(notesScreen==='library'){await renderNotebookLibrary();return}const sel=$('#notesCourse'),opts=courseOptions();if(!opts.some(([id])=>id===drawCourse))opts.push([drawCourse,activePage?bookOf(activePage):'General']);const sig=JSON.stringify(opts);if(sel.dataset.signature!==sig){sel.innerHTML=opts.map(([id,n])=>`<option value="${esc(id)}">${esc(n)}</option>`).join('');sel.dataset.signature=sig}sel.value=drawCourse;$('#notesDate').value=drawDate;if(!activePage||activePage.courseKey!==drawCourse||activePage.dateKey!==drawDate)await ensurePages();await renderDayChips();renderNotebookContext();if(!$('#notesText').matches(':focus'))loadNoteText();$('#notesAppTitle').textContent=activePage?.notebookTitle||'Warrior Notes';updateCanvasInputMode();applyNotebookWidth();centerNotebookCamera();if(activePageChanged||activePage&&notePageNeedsBackup(activePage))noteStatus('Saved on this device · backup pending','dirty')}
@@ -436,7 +436,7 @@ function bindNotebookOrganization(){
 }
 
 async function openNotebookFile(key){libraryRows=null;actionNotebookKey=key;saveJson('warriorLastNotebookV1',key);const split=key.lastIndexOf('::'),vp=$('#drawingViewport');vp.inert=false;vp.setAttribute('aria-busy','true');try{notebookZoom=1;noteCameraNeedsCenter=true;await switchDrawContext(key.slice(0,split),key.slice(split+2));notesScreen='editor';applyNotesScreen();await renderNotes();requestAnimationFrame(()=>{applyNotebookWidth();centerNotebookCamera();maybeGrowInfinitePaper().catch(()=>{})})}finally{vp.inert=false;vp.removeAttribute('aria-busy')}}
-async function showNotebookFiles(){stopNotebookMomentum();await finishNoteInteraction();notesScreen='library';applyNotesScreen();await renderNotebookLibrary()}
+async function showNotebookFiles(){liveNotes?.leave();stopNotebookMomentum();await finishNoteInteraction();notesScreen='library';applyNotesScreen();await renderNotebookLibrary()}
 async function showNewNotebook(){
  const select=$('#newNotebookSubject');
  select.replaceChildren(new Option('General','general'),...courseOptions().map(([id,name])=>new Option(name,id)));
@@ -555,6 +555,7 @@ function setNoteIcon(button,icon,label=''){
   button.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${noteIconPaths[icon]}"/></svg>`;
   if(label)button.setAttribute('aria-label',label);
 }
+let liveNotes;
 function bindFloatingNoteTools(){
   const toolbar=$('.drawing-toolbar');
   const dock=document.createElement('div');
@@ -630,6 +631,12 @@ function bindFloatingNoteTools(){
     if(!dock.contains(event.target))showExtras(false);
   });
   bindNotePalette(popup,main.querySelector('[data-tool=pen]'));
+  liveNotes=window.WarriorNotesLive?.mount({
+    graph:(...args)=>graph(...args),prepare:ensureNotesFolder,folder:()=>graphPath(notesFolderParts()),
+    closeMenu:()=>showExtras(false),drawStroke,
+    bookKey:()=>protectedNoteEditor()&&activePage?drawCourse+'::'+drawDate:null,
+    read:cached=>({canvas:cached?.isConnected&&cached.dataset.pageKey===activePage?.key?cached:activeCanvas(),page:activePageIndex+1,title:activePage?.notebookTitle||$('#notesAppTitle').textContent,text:$('#notesText').value})
+  });
 }
 let placeNoteConnection=()=>{};
 function bindNoteDockDrag(dock,grip,closeMenus){
@@ -1183,6 +1190,7 @@ const inkPaintedSegments=new WeakMap();
 function flushInkPaint(finalize=false){
   if(inkPaintFrame)cancelAnimationFrame(inkPaintFrame);inkPaintFrame=0;
   const job=inkPaintPending||(finalize&&liveStroke?{canvas:activeCanvas(),stroke:liveStroke}:null);inkPaintPending=null;if(!job?.canvas?.isConnected)return;
+  liveNotes?.ink(job.canvas,job.stroke,(inkPaintedSegments.get(job.stroke)||0)+1,finalize);
   if(job.stroke.tool==='highlighter'&&markerLiveBase){const ctx=job.canvas.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}
   else{const from=(inkPaintedSegments.get(job.stroke)||0)+1,to=job.stroke.points.length-1;if(to>=from||finalize&&to>0){drawStroke(job.canvas.getContext('2d'),job.stroke,{from,to,finish:finalize});inkPaintedSegments.set(job.stroke,to)}}
 }
@@ -1232,7 +1240,7 @@ function bindCanvas(c){
     if(inkTool==='lasso'){startLassoPreview(c,p,e.pointerType);return}
     inkUndoPushed=true;activePageChanged=true;
     if(inkTool==='eraser'){pushUndo(inkBefore);eraseAt(p);liveStroke=null}
-    else{liveStroke={id:`s${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,tool:inkTool,curve:inkTool==='pen'||inkTool==='pencil'?'midpoint':undefined,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value||'fountain',points:[p]};pushUndo({removeStrokeId:liveStroke.id});activePage.strokes.push(liveStroke);if(inkTool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),liveStroke)}
+    else{liveStroke={id:`s${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,tool:inkTool,curve:inkTool==='pen'||inkTool==='pencil'?'midpoint':undefined,color:drawColor,width:drawWidth,penStyle:$('#penStyle')?.value||'fountain',points:[p]};pushUndo({removeStrokeId:liveStroke.id});activePage.strokes.push(liveStroke);if(inkTool==='highlighter'&&markerLiveBase){const ctx=c.getContext('2d');ctx.drawImage(markerLiveBase,0,0);drawMarkerLayer(ctx,activePage.strokes)}else drawStroke(c.getContext('2d'),liveStroke);liveNotes?.ink(c,liveStroke,0,false)}
   },{passive:false});
   const moveInk=e=>{
     if(!drawing||e.pointerId!==inkPointerId||!activePage||activePage.key!==c.dataset.pageKey||noteGestureLocked)return;
