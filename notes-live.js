@@ -92,11 +92,21 @@
     pane.onclose=()=>{if(!pane.open)stop()};
     window.addEventListener('pagehide',stop);
     async function signal(kind,payload){
+      // Sync may replace a file between opening it and reading its contents.
+      for(let attempt=0;;attempt++){
+        try{return await exchange(kind,payload)}
+        catch(err){
+          if(attempt>=2||err.fatal)throw err;
+          await sleep(450*(attempt+1));
+        }
+      }
+    }
+    async function exchange(kind,payload){
       const path='/me/drive/root:/'+folder()+'/live-v1-'+kind+'.signal:/content';
       const r=await graph(path,payload?{method:'PUT',body:JSON.stringify(payload),
         headers:{'Content-Type':'application/json'}}:{cache:'no-store'});
       if(!payload&&r.status===404)return null;
-      if(!r.ok)throw Error('OneDrive '+r.status);
+      if(!r.ok)throw Object.assign(Error('OneDrive '+r.status),{fatal:[400,401,403,429].includes(r.status)});
       if(payload)return;
       const msg=await r.json();
       const handshake=kind==='offer'||kind==='answer';
@@ -110,6 +120,14 @@
       const put=payload=>s.writing=signal(name,{...payload,id:s.id,time:Date.now()});
       s.last=Date.now();
       while(valid(s)){
+        if(s.sender&&!s.accepted){
+          const latest=await signal('offer');
+          if(!valid(s))return;
+          if(!s.accepted&&latest&&latest.id!==s.id&&latest.time>=s.offerTime){
+            fallback.hidden=true;s.cloud=false;
+            return pair(s);
+          }
+        }
         if(!s.sender&&Date.now()-s.beat>15000){
           s.beat=Date.now();await put({});
           if(!valid(s))return;
@@ -155,7 +173,7 @@
       s.cloud=true;
       s.channel?.close();s.peer?.close();
       if(s.sender){
-        label(s,'Wi-Fi link unavailable');
+        label(s,'Direct link not established');
         fallback.hidden=false;
         fallback.onclick=()=>{
           if(!valid(s))return;
@@ -165,54 +183,93 @@
       }else label(s,'Tap “Share preview via OneDrive” on tablet');
       cloudLoop(s).catch(()=>fail(s,'Check OneDrive and retry'));
     }
+    // A Windows synced folder can deliver an older offer first. Keep looking
+    // for the current viewer until a channel opens, even AFTER writing an answer.
+    function resetPeer(s,assisted){
+      const previous=s.peer,old=s.channel;
+      s.peer=s.channel=null;
+      old?.close();previous?.close();
+      try{
+        // First try stays on the LAN. STUN on retry discovers a reachable
+        // address on networks that do not resolve the tablet's mDNS name.
+        const iceServers=assisted?[{urls:'stun:stun.cloudflare.com:3478'}]:[];
+        return s.peer=new RTCPeerConnection({iceServers});
+      }catch{return null}
+    }
+    async function makeOffer(s,assisted=false){
+      const peer=resetPeer(s,assisted);
+      s.id=crypto.randomUUID();s.assisted=assisted;s.paired=0;s.reply=null;
+      let sdp='';
+      if(peer)try{
+        attach(s,peer.createDataChannel('warrior-note-v1',{ordered:true}));
+        sdp=await description(peer,'offer')||'';
+      }catch{}
+      if(!valid(s))return;
+      await signal('offer',{id:s.id,sdp,time:Date.now(),assisted});
+      if(!s.connected)label(s,assisted?'Retrying direct connection…':'Waiting for tablet');
+    }
+    async function answer(s,remote){
+      const peer=resetPeer(s,remote.assisted===true);
+      s.id=remote.id;s.offerTime=remote.time;
+      label(s,remote.assisted?'Retrying direct link…':'Connecting to PC…');
+      let sdp='';
+      if(peer&&remote.sdp)try{
+        peer.ondatachannel=e=>{
+          if(valid(s)&&s.peer===peer&&!s.cloud&&e.channel.label==='warrior-note-v1'&&!s.channel)attach(s,e.channel);
+          else e.channel.close();
+        };
+        await peer.setRemoteDescription({type:'offer',sdp:remote.sdp});
+        sdp=await description(peer,'answer')||'';
+      }catch{}
+      if(!valid(s))return;
+      s.reply={id:s.id,time:Date.now(),sdp};
+      await signal('answer',s.reply);
+      s.checkReady=Date.now()+(sdp?5000:0);
+    }
     async function pair(s){
       await prepare();
       if(!valid(s))return;
-      let peer;
-      try{peer=s.peer=new RTCPeerConnection({iceServers:[]})}catch{}
-      if(!s.sender){
-        s.id=crypto.randomUUID();
-        let sdp='';
-        if(peer)try{
-          attach(s,peer.createDataChannel('warrior-note-v1',{ordered:true}));
-          sdp=await description(peer,'offer')||'';
-        }catch{}
-        if(!valid(s))return;
-        await signal('offer',{id:s.id,sdp,time:Date.now()});
-        label(s,'Waiting for tablet');
-      }
-      while(valid(s)){
+      if(!s.sender)await makeOffer(s);
+      while(valid(s)&&!s.connected&&!s.cloud){
         const remote=await signal(s.sender?'offer':'answer');
-        if(!valid(s))return;
-        if(remote&&(s.sender?sessionStorage.getItem('wn-last-offer')!==remote.id:s.id===remote.id)){
-          label(s,'Connecting…');
-          if(s.sender){
-            s.id=remote.id;
-            let sdp='';
-            if(peer&&remote.sdp)try{
-              peer.ondatachannel=e=>{if(valid(s)&&!s.cloud&&e.channel.label==='warrior-note-v1'&&!s.channel)attach(s,e.channel);else e.channel.close()};
-              await peer.setRemoteDescription({type:'offer',sdp:remote.sdp});
-              sdp=await description(peer,'answer')||'';
-            }catch{}
-            if(!valid(s))return;
-            sessionStorage.setItem('wn-last-offer',s.id);
-            await signal('answer',{id:s.id,time:Date.now(),sdp});
-            if(!sdp)return preview(s);
-          }else if(peer&&remote.sdp){
-            try{await peer.setRemoteDescription({type:'answer',sdp:remote.sdp})}catch{return preview(s)}
-          }else return preview(s);
-          s.paired=Date.now();
-          return;
+        if(!valid(s)||s.connected)return;
+        const now=Date.now();
+        if(s.sender){
+          if(remote&&s.id!==remote.id&&remote.time>=(s.offerTime||0))await answer(s,remote);
+          if(!valid(s)||s.connected)return;
+          if(s.id&&Date.now()>=s.checkReady){
+            // Only the PC knows when the answer actually arrived. A slow
+            // OneDrive download must never tear down a viable connection.
+            const ready=await signal('ready');
+            if(!valid(s)||s.connected)return;
+            if(ready?.id===s.id&&!ready.ended)return preview(s);
+            s.checkReady=Date.now()+4300;
+            if(now-s.reply.time>12000)label(s,'Waiting for PC sync…');
+          }
+        }else if(remote?.id===s.id){
+          if(!s.paired){
+            label(s,'Tablet found · Connecting…');
+            s.reply=remote;s.paired=now;
+            if(!s.peer||!remote.sdp||!s.peer.localDescription)return preview(s);
+            try{await s.peer.setRemoteDescription({type:'answer',sdp:remote.sdp})}
+            catch{if(!s.assisted)await makeOffer(s,true);else return preview(s)}
+          }else if(remote.time>s.reply.time&&remote.sdp!==s.reply.sdp){
+            // Tablet restarted with a new peer while this viewer stayed open.
+            await makeOffer(s,s.assisted);
+          }else if(now-s.paired>(s.assisted?20000:11000)||s.peer.connectionState==='failed'){
+            if(s.assisted)return preview(s);
+            await makeOffer(s,true);
+          }
         }
-        await sleep(1750);
+        await sleep(1300);
       }
     }
     function attach(s,channel){
       s.channel=channel;channel.binaryType='arraybuffer';
-      channel.onclose=()=>{if(s.connected)fail(s,'Live session ended')};
-      channel.onerror=()=>{if(s.connected)fail(s,'Connection interrupted')};
+      channel.onclose=()=>{if(s.channel===channel&&s.connected)fail(s,'Live session ended')};
+      channel.onerror=()=>{if(s.channel===channel&&s.connected)fail(s,'Connection interrupted')};
       channel.onmessage=e=>{
-        if(!valid(s))return;
+        if(!valid(s)||s.channel!==channel||s.cloud)return;
         s.last=Date.now();
         if(e.data==='ping')return;
         if(!s.sender){
@@ -221,7 +278,7 @@
         }
       };
       const ready=()=>{
-        if(!valid(s)||s.connected||s.cloud)return;
+        if(!valid(s)||s.channel!==channel||s.connected||s.cloud)return;
         s.connected=true;s.last=Date.now();label(s,s.sender?'Live on PC':'Receiving page…',true);
         if(s.sender){s.full=true;sendNext(s)}
       };
@@ -312,8 +369,7 @@
         if(s.connected){
           if(now-s.last>20000)return fail(s,'Live session disconnected');
           if(now-s.beat>3500&&s.channel.readyState==='open'){s.beat=now;s.channel.send('ping')}
-        }else if(s.paired&&now-s.paired>21000)preview(s);
-        else if(now-s.start>TTL)fail(s,'Pairing timed out');
+        }else if(now-s.start>TTL)fail(s,s.sender?'Open Watch live on PC and retry':'No tablet connection · Try again');
       },1000);
       pair(s).catch(()=>fail(s,'Check OneDrive and retry'));
     }
