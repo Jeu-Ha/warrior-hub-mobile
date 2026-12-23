@@ -391,3 +391,32 @@ body:has(.note-dock[data-edge=top]) #liveNoteStop {top:auto;bottom:calc(env(safe
 .wn-web-entry small {color:#86e7cc;font-weight:600;letter-spacing:1.5px}
 .wn-web-entry button:disabled {opacity:.65;cursor:wait}
 #liveNoteViewer .wn-wait {max-height:100%;overflow:auto}
+
+
+#liveNotePermit:not([hidden]) {
+  position:fixed;z-index:991;top:calc(env(safe-area-inset-top,0px) + 62px);right:12px;
+  font:600 13px system-ui,sans-serif;color:white;background:#234882;
+  border:1px solid #ffffff55;border-radius:20px;padding:10px 16px;cursor:pointer;
+  box-shadow:0 3px 14px #111a3433;touch-action:manipulation
+}
+body:has(.note-dock[data-edge=top]) #liveNotePermit {top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 64px)}
+#liveNoteViewer .wn-view {flex-direction:column}
+#liveNoteViewer .wn-content {display:flex;flex:1;min-height:0;min-width:0}
+#liveNoteViewer .wn-sheet {position:relative;height:100%;width:100%}
+#liveNoteViewer .wide .wn-sheet {height:auto}
+#liveNoteViewer canvas.wn-overlay {position:absolute;inset:0;height:100%;touch-action:none;cursor:crosshair;background:transparent}
+#liveNoteViewer .wn-tools {
+  display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:center;background:#192941;
+  padding:8px;max-height:30vh;overflow:auto
+}
+#liveNoteViewer .wn-tools button,#liveNoteViewer .wn-tools select {
+  font:600 13px system-ui,sans-serif;background:#2b4060;color:white;padding:7px 10px;
+  border:1px solid #ffffff24;border-radius:10px;min-height:34px;width:auto;margin:0
+}
+#liveNoteViewer .wn-tools button:hover {background:#405885}
+#liveNoteViewer .wn-tools button[aria-pressed=true],#liveNoteViewer .wn-shapes:has(option:checked:not([disabled])) {
+  color:#10263c;background:#84e2cf
+}
+#liveNoteViewer .wn-color {width:34px;height:32px;padding:0 2px;border:0;cursor:pointer}
+#liveNoteViewer .wn-width {width:78px;padding:0;accent-color:#84e2cf}
+#liveNoteViewer .wn-selection {display:flex;gap:4px}

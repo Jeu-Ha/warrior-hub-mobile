@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.20.2';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.21.0';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -556,6 +556,106 @@ function setNoteIcon(button,icon,label=''){
   if(label)button.setAttribute('aria-label',label);
 }
 let liveNotes;
+// The shared page is the visible sheet, even when virtualization has recycled
+// the last sheet that received pen input. Never change selection just to watch.
+function readLivePage(cached){
+  const key=drawing||itemGesture||strokeMove?activePage?.key:currentVisiblePageKey();
+  const hit=pageByKey(key);
+  let canvas=cached?.isConnected&&cached.dataset.pageKey===key?cached:null;
+  if(!canvas&&hit){
+    const el=$$('.paper-segment').find(el=>el.dataset.pageKey===key);
+    canvas=el?.querySelector('canvas');
+    if(el&&!canvas&&!el.dataset.liveMount){
+      el.dataset.liveMount='1';
+      mountSegment(el).catch(()=>{}).finally(()=>delete el.dataset.liveMount);
+    }
+  }
+  return {canvas,key,page:(hit?.index??activePageIndex)+1,title:activePage?.notebookTitle||$('#notesAppTitle').textContent,text:$('#notesText').value};
+}
+
+// Apply remote gestures through the tablet's normal history, asset store and
+// save queue. The viewer never writes a second version of the note to the cloud.
+async function applyLiveEdit(m,session,allowed){
+  const key=m.key;
+  const ready=()=>allowed()&&!noteReadOnly&&key&&readLivePage().key===key;
+  if(!ready())throw Error();
+  let asset;
+  if(m.tool==='photo'){
+    if(!m.file||!['image/png','image/jpeg','image/webp'].includes(m.file.type))throw Error();
+    asset=await createAssetFromFile(m.file,{source:'live'});
+    if(!allowed()||!await assetRenderable(asset.id))throw Error();
+  }
+  for(let i=0;i<160&&allowed()&&(drawing||itemGesture||strokeMove||noteImportBusy);i++)await new Promise(r=>setTimeout(r,40));
+  if(!ready()||drawing||itemGesture||strokeMove||noteImportBusy||!readLivePage().canvas)throw Error();
+  if(activePage?.key!==key&&!setActivePageByKey(key))throw Error();
+  const page=activePage,W=page.width||CANVAS_W,H=page.height||CANVAS_H;
+  const clamp=(v,max)=>Math.min(max,Math.max(0,Number.isFinite(v)?v:0));
+  const color=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#11151d',width=clamp(m.width,30)||4;
+  const pts=Array.isArray(m.points)?m.points.slice(0,12000).map(p=>({x:clamp(p.x,W),y:clamp(p.y,H),p:clamp(p.p,1)||.5})):[];
+  const tool=m.tool,core=WarriorNotebookCore;
+  const items=[...page.images,...page.attachments].filter(it=>!it.locked);
+  const select=(strokes,objects)=>{
+    session.selection={key,ids:new Set([...strokes,...objects].map(o=>o.id))};
+    return core.bounds(strokes,objects);
+  };
+  let box=null;
+  if(tool==='lasso'&&pts.length){
+    if(pts.length<3){
+      const p=pts[0],it=items.reverse().find(i=>p.x>=i.x&&p.x<=i.x+i.w&&p.y>=i.y&&p.y<=i.y+i.h);
+      return select([],it?[it]:[]);
+    }
+    const area=lassoPointBounds(pts);
+    return select(page.strokes.filter(st=>lassoHitsPoints(st.points,pts,area)),items.filter(it=>lassoHitsItem(it,pts)));
+  }
+  if(tool==='move'||tool==='delete'){
+    const sel=session.selection;
+    if(sel?.key!==key)throw Error();
+    const chosen=o=>sel.ids.has(o.id);
+    const strokes=page.strokes.filter(chosen),objects=items.filter(chosen),b=core.bounds(strokes,objects);
+    if(!b)throw Error();
+    pushUndo();
+    if(tool==='delete'){
+      page.strokes=page.strokes.filter(o=>!chosen(o));
+      page.images=page.images.filter(o=>o.locked||!chosen(o));
+      page.attachments=page.attachments.filter(o=>o.locked||!chosen(o));
+    }else{
+      const scale=Math.min(W/(b.w||1),H/(b.h||1),Math.max(.8,Math.min(1.25,Number(m.scale)||1)));
+      const shift=(delta,pos,len,max)=>{
+        const left=pos+len*(1-scale)/2;
+        return clamp(left+(Number(delta)||0),max-len*scale)-left;
+      };
+      core.transform(strokes,objects,{scale,dx:shift(m.dx,b.x,b.w,W),dy:shift(m.dy,b.y,b.h,H)});
+      box=select(strokes,objects);
+    }
+  }else if(tool==='photo'||tool==='text'&&pts.length&&typeof m.text==='string'){
+    const id=crypto.randomUUID(),text=String(m.text||'').slice(0,400);
+    const it=asset?{id,assetId:asset.id,name:asset.name,type:asset.type,...defaultInsertRect(asset),rotation:0,opacity:1,z:Date.now()}
+      :{id,kind:'text',name:text,text,type:'text/plain',x:Math.min(W-80,pts[0].x),y:Math.min(H-70,pts[0].y),
+        w:Math.max(80,Math.min(W-pts[0].x,text.length*24+10)),h:65,fontSize:38,color,z:Date.now()};
+    pushUndo();(asset?page.images:page.attachments).push(it);box=select([],[it]);
+  }else if(tool==='undo'||tool==='redo'){
+    session.selection=null;
+    if(tool==='undo')undoDrawing();else redoDrawing();
+    await noteSaveQueue;
+    return null;
+  }else if(tool==='eraser'&&pts.length){
+    let strokes=page.strokes;
+    for(const p of pts)strokes=core.erase(strokes,p,22+width*2,{mode:'stroke'}).strokes;
+    if(strokes.length===page.strokes.length)return null;
+    pushUndo();page.strokes=strokes;
+  }else if(pts.length&&['pen','pencil','highlighter','line','rectangle','ellipse'].includes(tool)){
+    const shape=['line','rectangle','ellipse'].includes(tool);
+    const st={id:crypto.randomUUID(),tool,color,width,penStyle:'fountain',
+      curve:tool==='pen'||tool==='pencil'?'midpoint':undefined,points:shape?shapePoints(tool,pts[0],pts.at(-1)):pts};
+    pushUndo({removeStrokeId:st.id});page.strokes.push(st);
+  }else throw Error();
+  if(!box)session.selection=null;
+  selectedItemId='';selectedItemIds.clear();selectedStrokeIds.clear();
+  activePageChanged=true;drawPageToCanvas(page,activeCanvas());updateItemTools();
+  await saveActiveDrawing({checkpoint:!!asset});
+  return box;
+}
+
 function bindFloatingNoteTools(){
   const toolbar=$('.drawing-toolbar');
   const dock=document.createElement('div');
@@ -635,7 +735,7 @@ function bindFloatingNoteTools(){
     graph:(...args)=>graph(...args),prepare:ensureNotesFolder,folder:()=>graphPath(notesFolderParts()),
     closeMenu:()=>showExtras(false),drawStroke,
     bookKey:()=>protectedNoteEditor()&&activePage?drawCourse+'::'+drawDate:null,
-    read:cached=>({canvas:cached?.isConnected&&cached.dataset.pageKey===activePage?.key?cached:activeCanvas(),page:activePageIndex+1,title:activePage?.notebookTitle||$('#notesAppTitle').textContent,text:$('#notesText').value})
+    read:readLivePage,applyEdit:applyLiveEdit
   });
 }
 let placeNoteConnection=()=>{};
@@ -1662,7 +1762,7 @@ async function bootWebViewer(callback){
   const entry=document.createElement('div');
   entry.className='wn-web-entry';
   entry.innerHTML=`<article><small>WARRIOR NOTES</small><h1>Web viewer</h1>
-    <p>Watch your tablet in read-only mode. Use the same Microsoft account as on your tablet.</p>
+    <p>Watch live and edit after approval on the tablet. Use the same Microsoft account as on your tablet.</p>
     <p role="status"></p><button type="button" disabled>Checking OneDrive…</button></article>`;
   document.body.prepend(entry);
   const status=entry.querySelector('[role=status]'),button=entry.querySelector('button');
