@@ -11,14 +11,16 @@
     while(peer.iceGatheringState!=='complete'&&peer.signalingState!=='closed'&&Date.now()<deadline)await sleep(60);
     return peer.localDescription?.sdp;
   }
-  function mount({graph,folder,prepare,bookKey,read,drawStroke,closeMenu}) {
+  function mount({graph,folder,prepare,bookKey,read,drawStroke,closeMenu,viewerOnly=false}) {
     const $=s=>document.querySelector(s);
     const watch=document.createElement('button'),share=document.createElement('button');
     watch.type=share.type='button';
     watch.id='watchNotesLive';watch.textContent='Watch live';
     share.id='shareNotesLive';share.textContent='Live to PC';
-    $('.notebook-library-tabs').prepend(watch);
-    $('#noteExtraTools').prepend(share);
+    if(!viewerOnly){
+      $('.notebook-library-tabs').prepend(watch);
+      $('#noteExtraTools').prepend(share);
+    }
     const pane=document.createElement('dialog');
     pane.id='liveNoteViewer';
     pane.innerHTML=`
@@ -38,6 +40,20 @@
     const find=s=>pane.querySelector(s),status=find('.wn-status'),title=find('strong'),fit=find('.wn-fit'),
       wait=find('.wn-wait'),retry=find('.wn-retry'),view=find('.wn-view'),scroll=find('.wn-scroll'),
       screen=find('canvas'),typed=find('pre');
+    const hint=document.createElement('div');
+    hint.className='wn-help';hint.hidden=true;
+    wait.firstElementChild.append(hint);
+    const viaWindows=!!window.WarriorNotesDesktop;
+    hint.textContent=viaWindows
+      ?'No reply yet. If OneDrive on Windows is paused, use the web viewer on this PC with the same Microsoft account.'
+      :'No reply yet. Check that both devices use the same OneDrive account and tap Live to PC on your tablet.';
+    if(viaWindows){
+      const link=document.createElement('a');
+      link.href='https://jeu-ha.github.io/warrior-hub-mobile/#watch-live';
+      link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open web viewer';
+      link.onclick=()=>{stop();pane.close()};
+      hint.append(link);
+    }
     let run=null;
     function valid(s){return run===s&&(!s.sender||bookKey()===s.book)}
     function label(s,text,on=false){
@@ -63,7 +79,7 @@
       chip.hidden=true;chip.onclick=stop;fallback.hidden=true;
       share.textContent='Live to PC';
       screen.width=1;screen.height=1;typed.textContent='';typed.hidden=true;
-      view.hidden=fit.hidden=retry.hidden=true;wait.hidden=false;
+      view.hidden=fit.hidden=retry.hidden=hint.hidden=true;wait.hidden=false;
       title.textContent='Live notebook';status.classList.remove('online');
       scroll.classList.remove('wide');fit.textContent='Fit width';
     }
@@ -75,7 +91,7 @@
         chip.onclick=()=>{chip.hidden=true};
       }else{
         status.textContent=message;
-        retry.hidden=false;
+        retry.hidden=hint.hidden=false;
       }
     }
     function follow(y){
@@ -248,6 +264,7 @@
           }
         }else if(remote?.id===s.id){
           if(!s.paired){
+            hint.hidden=retry.hidden=true;
             label(s,'Tablet found · Connecting…');
             s.reply=remote;s.paired=now;
             if(!s.peer||!remote.sdp||!s.peer.localDescription)return preview(s);
@@ -370,12 +387,20 @@
           if(now-s.last>20000)return fail(s,'Live session disconnected');
           if(now-s.beat>3500&&s.channel.readyState==='open'){s.beat=now;s.channel.send('ping')}
         }else if(now-s.start>TTL)fail(s,s.sender?'Open Watch live on PC and retry':'No tablet connection · Try again');
+        else if(!s.paired&&now-s.start>12000){
+          const left=Math.ceil((TTL-now+s.start)/1000)+'s';
+          if(!s.sender){
+            hint.hidden=retry.hidden=false;
+            label(s,'Waiting for tablet · '+left);
+          }else if(!s.id)label(s,'No PC request in OneDrive · '+left);
+        }
       },1000);
       pair(s).catch(()=>fail(s,'Check OneDrive and retry'));
     }
     watch.onclick=retry.onclick=()=>start(false);
     share.onclick=()=>{if(run)stop();else start(true)};
     return {
+      watch:()=>start(false),
       leave(){if(run?.sender||!run)stop();if(pane.open)pane.close()},
       redraw(canvas){
         if(run?.sender&&run.canvas===canvas&&!run.full){

@@ -379,3 +379,15 @@ body:has(.note-dock[data-edge=top]) #liveNoteStop {top:auto;bottom:calc(env(safe
 #liveNoteFallback:not([hidden]) {position:fixed;z-index:991;top:calc(env(safe-area-inset-top,0px) + 68px);
   right:12px;background:#2358bb;color:white;font:600 13px system-ui,sans-serif;border:0;
   padding:13px 16px;border-radius:22px;box-shadow:0 3px 14px #111a3433}
+
+#liveNoteViewer .wn-help {margin-top:18px;padding:16px;background:#223451;border-radius:14px;font-size:14px;color:#d8e6ff}
+#liveNoteViewer .wn-help a,.wn-web-entry button {display:block;width:fit-content;margin:14px auto 0;
+  color:white;background:#3662bd;border:0;border-radius:24px;padding:11px 20px;text-decoration:none;font:600 14px system-ui;cursor:pointer}
+.wn-web-entry {display:grid;place-items:center;min-height:100dvh;background:#172136;color:#f5f8ff;
+  text-align:center;padding:24px;font:16px/1.5 system-ui,sans-serif}
+.wn-web-entry>article {max-width:430px}
+.wn-web-entry h1 {font-size:30px;color:inherit}
+.wn-web-entry p {color:#c6d5ec}
+.wn-web-entry small {color:#86e7cc;font-weight:600;letter-spacing:1.5px}
+.wn-web-entry button:disabled {opacity:.65;cursor:wait}
+#liveNoteViewer .wn-wait {max-height:100%;overflow:auto}

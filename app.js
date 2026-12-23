@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.20.1';
+const FILE_NAME='warrior-hub-sync.json', DEVICE_DIR='warrior-hub-sync-devices', SCHEMA=1, APP_VERSION='0.20.2';
 const CALCULUS_URL='https://archive.org/details/stewart-j.-clegg-d.-watson-s.-calculus.-early-transcendentals-9ed-2020/page/425/mode/2up';
 const ETHICS_URL='./resources/being-good-simon-blackburn.pdf';
 const CHEM2_LAB_URL='https://canvas.wayne.edu/courses/244636/modules/items/6576907';
@@ -1654,7 +1654,56 @@ function bindNotebookWorkspace(){
  document.addEventListener('keydown',e=>{if(currentView!=='notes'||!$('#pdfImportDialog').hidden||notesScreen!=='editor'||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||!$('#noteActionsDialog').hidden||!e.ctrlKey&&!e.metaKey)return;const action={c:'copy',x:'cut',v:'paste',d:'duplicate'}[e.key.toLowerCase()];if(action&&(selectedStrokeIds.size||selectedNoteObjects().length||action==='paste'&&selectionClipboard)){e.preventDefault();run(()=>editNoteSelection(action))()}});
 }
 
-async function boot(){bind();bindDrawing();bindNotesMode();bindNotebookWorkspace();bindSubjectReview();await recoverLocalDrawing();startTimerLoop();startRemotePolling();$('#redirectUriText').textContent=redirectUri();if(navigator.storage?.persist)navigator.storage.persist().then(ok=>log('storage-persist',{ok})).catch(()=>{});navigator.serviceWorker?.register('./service-worker.js',{updateViaCache:'none'}).catch(e=>log('sw-error',{error:String(e)}));try{await handleOAuthCallback()}catch(e){log('oauth-error',{error:String(e)});renderStatus({kind:'error',text:String(e.message||e)})}drawCourse=preferredCourse();await ensurePages();const hash=String(location.hash||'').replace('#','');if(['study','notes','setup'].includes(hash))setView(hash);document.body.classList.toggle('notes-workspace-mode',currentView==='notes');renderAll();forgePhoneSetup();notesBootReady=true;if(await openSubjectReviewFromURL())return;if(cfg.clientId||DEFAULT_MS_CLIENT_ID){if(!cfg.clientId){cfg={...cfg,clientId:DEFAULT_MS_CLIENT_ID};saveJson(CFG_KEY,cfg)}await connectNotes({allowRedirect:true,forcePull:true});const resume=sessionStorage.getItem('warriorAuthReturnNotebook');if(resume&&currentView==='notes'){sessionStorage.removeItem('warriorAuthReturnNotebook');if((await noteAll('pages')).some(p=>noteGroupKey(p)===resume&&!p.notebookDeletedAt))await openNotebookFile(resume)}if(await accessToken()){await syncNow();fetchRemoteLive().catch(()=>{});refreshPhoneAlertStatus().catch(()=>{})}}}
+// Browser receiver for PCs where the local OneDrive sync client is offline.
+// Skip the library, backups, timer and background sync in this route.
+async function bootWebViewer(callback){
+  document.title='Warrior Notes · Web viewer';
+  $('#appShell').hidden=true;
+  const entry=document.createElement('div');
+  entry.className='wn-web-entry';
+  entry.innerHTML=`<article><small>WARRIOR NOTES</small><h1>Web viewer</h1>
+    <p>Watch your tablet in read-only mode. Use the same Microsoft account as on your tablet.</p>
+    <p role="status"></p><button type="button" disabled>Checking OneDrive…</button></article>`;
+  document.body.prepend(entry);
+  const status=entry.querySelector('[role=status]'),button=entry.querySelector('button');
+  const live=WarriorNotesLive.mount({
+    viewerOnly:true,drawStroke,prepare:ensureNotesFolder,
+    graph:(...args)=>graph(...args),folder:()=>graphPath(notesFolderParts())
+  });
+  let signedIn=false;
+  const offerAction=()=>{
+    button.disabled=false;
+    button.textContent=signedIn?'Watch live':'Sign in to OneDrive';
+  };
+  button.onclick=async()=>{
+    if(signedIn){live.watch();return}
+    button.disabled=true;
+    try{
+      sessionStorage.setItem('wnViewerReturn','1');
+      await login();
+    }catch{
+      sessionStorage.removeItem('wnViewerReturn');
+      status.textContent='Could not start sign-in. Check your connection and try again.';
+      offerAction();
+    }
+  };
+  try{
+    if(callback)await handleOAuthCallback();
+    signedIn=!!await accessToken();
+    if(callback&&signedIn)live.watch();
+  }catch{
+    status.textContent='Could not connect to Microsoft. Please sign in again.';
+  }finally{
+    sessionStorage.removeItem('wnViewerReturn');
+    if(callback)history.replaceState({},'',redirectUri()+'#watch-live');
+    offerAction();
+  }
+}
+async function boot(){
+  const args=new URLSearchParams(location.search);
+  const returning=sessionStorage.getItem('wnViewerReturn')==='1'&&(args.has('code')||args.has('error'));
+  if(location.hash==='#watch-live'||returning)return bootWebViewer(returning);
+  bind();bindDrawing();bindNotesMode();bindNotebookWorkspace();bindSubjectReview();await recoverLocalDrawing();startTimerLoop();startRemotePolling();$('#redirectUriText').textContent=redirectUri();if(navigator.storage?.persist)navigator.storage.persist().then(ok=>log('storage-persist',{ok})).catch(()=>{});navigator.serviceWorker?.register('./service-worker.js',{updateViaCache:'none'}).catch(e=>log('sw-error',{error:String(e)}));try{await handleOAuthCallback()}catch(e){log('oauth-error',{error:String(e)});renderStatus({kind:'error',text:String(e.message||e)})}drawCourse=preferredCourse();await ensurePages();const hash=String(location.hash||'').replace('#','');if(['study','notes','setup'].includes(hash))setView(hash);document.body.classList.toggle('notes-workspace-mode',currentView==='notes');renderAll();forgePhoneSetup();notesBootReady=true;if(await openSubjectReviewFromURL())return;if(cfg.clientId||DEFAULT_MS_CLIENT_ID){if(!cfg.clientId){cfg={...cfg,clientId:DEFAULT_MS_CLIENT_ID};saveJson(CFG_KEY,cfg)}await connectNotes({allowRedirect:true,forcePull:true});const resume=sessionStorage.getItem('warriorAuthReturnNotebook');if(resume&&currentView==='notes'){sessionStorage.removeItem('warriorAuthReturnNotebook');if((await noteAll('pages')).some(p=>noteGroupKey(p)===resume&&!p.notebookDeletedAt))await openNotebookFile(resume)}if(await accessToken()){await syncNow();fetchRemoteLive().catch(()=>{});refreshPhoneAlertStatus().catch(()=>{})}}}
 
 const reviewSubjectParam=new URLSearchParams(location.search).get('subject-review');
 let reviewFrame=null,reviewFrameSubject='',reviewQueuedReferences=[],reviewChannel=new URLSearchParams(location.search).get('review-channel')||'';
